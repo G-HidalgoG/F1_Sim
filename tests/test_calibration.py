@@ -1,0 +1,387 @@
+"""D4, C1, C2, and C4, on the design of the real races, and the calibration of the pit stops."""
+
+from dataclasses import fields
+
+import numpy as np
+import pandas as pd
+import pytest
+from numba import njit
+
+from pitwall import calibration, car
+from pitwall.core import simulate
+from pitwall.io import files
+from pitwall.rng import PACE as PACE_USE
+from pitwall.rng import uniform
+from pitwall.state import MEDIUM, Parameters, State
+
+CIRCUITS = ("2026_hungaroring", "2026_spielberg")  # the calibrated ones
+RACES = [race for race in CIRCUITS if race in files.stored_races()]
+SEED = 2026
+REPETITIONS = 200
+SCENARIOS = 10_000
+NOISE = 0.35  # s
+PERSISTENCE = 0.5
+# Invented values, only to be recovered. By compound: soft, medium, and hard.
+FUEL = 0.04
+PACE = np.array([0.0, 0.5, 0.9])
+WEAR = np.array([0.09, 0.05, 0.02])
+
+
+@pytest.fixture(scope="module", params=RACES or [None])
+def table(request):
+    if request.param is None:
+        pytest.skip("no stored races: run `python main.py data --circuit hungaroring`")
+    return files.load_lap_table(request.param)
+
+
+def generate(table):
+    """The same cars, laps, and tyres, with known times without noise, and the true parameters."""
+    cars = sorted(table.loc[table["clean"], "car"].unique())
+    base = {number: 80 + 0.1 * i for i, number in enumerate(cars)}
+    times = table["lap_time_s"].copy()
+    known = table["car"].isin(cars) & table["compound"].notna()
+    for row in table[known].itertuples():
+        compound = calibration.COMPOUNDS.index(row.compound)
+        times[row.Index] = car.lap_time(
+            compound, row.tyre_age, row.lap, base[row.car], FUEL, PACE, WEAR
+        )
+    truth = {f"base_{number}": value for number, value in base.items()}
+    truth |= {"fuel": FUEL, "pace_MEDIUM": PACE[1], "pace_HARD": PACE[2]}
+    truth |= {f"wear_{c}": value for c, value in zip(calibration.COMPOUNDS, WEAR, strict=True)}
+    return table.assign(lap_time_s=times), truth
+
+
+def test_d4_without_noise_the_fit_is_exact(table):
+    generated, truth = generate(table)
+    fit = calibration.fit_pace(generated)
+    assert set(fit.parameters.index) == set(truth)
+    for name, value in truth.items():
+        assert fit.parameters.loc[name, "value"] == pytest.approx(value, abs=1e-8), name
+    assert fit.noise.max() < 1e-6
+
+
+def fading_noise(rng, table):
+    """Noise of each lap of the table, keeping PERSISTENCE of that of the previous lap."""
+    fresh = rng.normal(0, NOISE, (table["car"].max() + 1, table["lap"].max() + 1))
+    noise = np.zeros_like(fresh)
+    for lap in range(1, noise.shape[1]):
+        kept = PERSISTENCE * noise[:, lap - 1]
+        noise[:, lap] = kept + np.sqrt(1 - PERSISTENCE**2) * fresh[:, lap]
+    return noise[table["car"], table["lap"]]
+
+
+def test_d4_with_noise_the_fit_recovers_the_parameters_within_its_error(table):
+    """Many races with the same truth: the mean estimate is right, and so is the reported error.
+
+    Margins are 4 standard errors: deviation / sqrt(n) for the mean, and sqrt(2 / (n - 1)) for the
+    ratio of variances. The persistence and the deviation of the noise are not linear in the data,
+    so they keep a small bias: 0.02 and 5%.
+    """
+    generated, truth = generate(table)
+    rng = np.random.default_rng(SEED)
+    fits = [
+        calibration.fit_pace(
+            generated.assign(lap_time_s=lambda t: t["lap_time_s"] + fading_noise(rng, t))
+        )
+        for _ in range(REPETITIONS)
+    ]
+    values = np.array([fit.parameters["value"] for fit in fits])
+    reported = np.mean([fit.parameters["error"] ** 2 for fit in fits], axis=0)
+    names = fits[0].parameters.index
+    bias = values.mean(axis=0) - [truth[name] for name in names]
+    actual = values.var(axis=0, ddof=1)
+    assert (np.abs(bias) < 4 * np.sqrt(actual / REPETITIONS)).all()
+    ratio = reported / actual
+    assert (np.abs(ratio - 1) < 4 * np.sqrt(2 / (REPETITIONS - 1))).all(), ratio.round(2)
+
+    persistence = np.array([fit.persistence for fit in fits])
+    assert persistence.mean() == pytest.approx(PERSISTENCE, abs=0.02)
+    reported = np.mean([fit.persistence_error for fit in fits])
+    assert reported == pytest.approx(persistence.std(), rel=0.25)
+    assert np.mean([fit.noise for fit in fits]) == pytest.approx(NOISE, rel=0.05)
+
+
+def test_parameters_that_cannot_be_separated_are_rejected(table):
+    """With a single tyre in the whole race, there is nothing to compare the compounds with."""
+    with pytest.raises(ValueError, match="cannot separate"):
+        calibration.fit_pace(table.assign(compound="HARD"))
+
+
+@pytest.fixture(scope="module")
+def left_out(table):
+    """Car, stint, clean laps, and fits without that stint, with and without degradation.
+
+    Only for cars with clean laps in another stint: without them, their base pace is not known.
+    """
+    stint = calibration.stint_number(table)
+    clean = table[table["clean"]]
+    parts = []
+    for (number, one), laps in clean.groupby(["car", stint]):
+        if stint[clean.index][clean["car"] == number].nunique() > 1:
+            others = table[~((table["car"] == number) & (stint == one))]
+            fits = [calibration.fit_pace(others, wear) for wear in (True, False)]
+            parts.append((number, one, laps, *fits))
+    return parts
+
+
+def grouped_mean(values, group):
+    """Mean and its error, when the values of a group are not independent."""
+    sums = (values - values.mean()).groupby(group).sum()
+    return values.mean(), np.sqrt(len(sums) / (len(sums) - 1) * (sums**2).sum()) / len(values)
+
+
+def test_c1_wear_predicts_stints_left_out_of_the_fit(left_out):
+    """The margin, set by the user: better than without degradation by more than the noise, taken
+    as 2 errors of the difference, with the laps grouped by stint."""
+    gains, stints = [], []
+    for i, (_, _, laps, *fits) in enumerate(left_out):
+        with_wear, without = (
+            (laps["lap_time_s"] - calibration.expected_times(laps, fit.parameters["value"])).abs()
+            for fit in fits
+        )
+        gains.append(without - with_wear)
+        stints += [i] * len(laps)
+    gain, error = grouped_mean(pd.concat(gains, ignore_index=True), stints)
+    assert gain > 2 * error
+
+
+@njit
+def stint_totals(number, laps, in_stint, compounds, ages, drawn, noise, seed):
+    """Total time of the marked laps, one per scenario. The noise runs from the first lap given.
+
+    `drawn` has base, fuel, pace, and wear of each scenario, and `noise` persistence and deviation.
+    """
+    totals = np.zeros(len(drawn))
+    for n in range(len(drawn)):
+        base, fuel, pace, wear = drawn[n, 0], drawn[n, 1], drawn[n, 2:5], drawn[n, 5:8]
+        r = 0.0
+        for i in range(len(laps)):
+            r = car.next_noise(r, uniform(seed, n, number, laps[i], PACE_USE), noise[0], noise[1])
+            if in_stint[i]:
+                totals[n] += car.lap_time(compounds[i], ages[i], laps[i], base, fuel, pace, wear, r)
+    return totals
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="known limit, accepted by the user: 41 of 52 stints inside in Hungary (78.8%, minimum "
+    "81.7%) and 39 of 49 in Spielberg (79.6%, minimum 81.4%); see reports/car.md",
+)
+def test_c2_totals_of_left_out_stints_fall_in_the_90_interval(table, left_out):
+    """The margin was set by the user before seeing the result: 2 binomial errors around 90%."""
+    inside = []
+    for number, _, clean, fit, _ in left_out:
+        race = table[(table["car"] == number) & table["compound"].notna()].sort_values("lap")
+        drawn = calibration.draw_values(
+            fit.parameters["value"], fit.covariance, SEED, np.arange(SCENARIOS)
+        )
+        drawn = pd.DataFrame(drawn, columns=fit.parameters.index).assign(pace_SOFT=0.0)
+        columns = [f"{kind}_{name}" for kind in ("pace", "wear") for name in calibration.COMPOUNDS]
+        totals = stint_totals(
+            number,
+            race["lap"].to_numpy(),
+            race.index.isin(clean.index),
+            race["compound"].map(calibration.COMPOUNDS.index).to_numpy(),
+            race["tyre_age"].to_numpy(int),
+            np.ascontiguousarray(drawn[[f"base_{number}", "fuel", *columns]]),
+            np.array([fit.persistence, fit.noise[number]]),
+            SEED,
+        )
+        low, high = np.quantile(totals, [0.05, 0.95])
+        inside.append(low <= clean["lap_time_s"].sum() <= high)
+    margin = 2 * np.sqrt(0.9 * 0.1 / len(inside))
+    assert abs(np.mean(inside) - 0.9) <= margin, f"{sum(inside)} of {len(inside)}"
+
+
+def test_compound_comparison_by_hand(table):
+    generated, _ = generate(table)
+    fit = calibration.fit_pace(generated)
+    compared = calibration.compare_compounds(fit, table, [10]).set_index(["compound", "against"])
+    # 10 laps of difference when new, and ages 0 to 9 add up to 45.
+    by_hand = 10 * (PACE[2] - PACE[1]) + 45 * (WEAR[2] - WEAR[1])
+    assert compared.loc[("HARD", "MEDIUM"), "difference_s"] == pytest.approx(by_hand, abs=1e-6)
+    long = calibration.compare_compounds(fit, table, [1, 100])
+    assert list(long["beyond"]) == [False] * 3 + [True] * 3
+
+
+@pytest.fixture(scope="module")
+def raw(table):
+    return files.load_raw(table["race"].iloc[0])
+
+
+def test_pit_losses_recover_a_known_loss(table, raw):
+    generated, _ = generate(table)
+    fit = calibration.fit_pace(generated)
+    generated["lap_time_s"] += 20.0 * generated["pit_exit"]
+    # Every lap from a VSC on is slower, for all the cars: it is not part of the stop.
+    generated["lap_time_s"] += 5.0 * (generated["track_status"] == "vsc")
+    tables = (generated, raw["pit_stops"], raw["race_control"], fit)
+    stops = calibration.pit_losses(*tables)
+    assert stops["free"].sum() > 5 and stops["penalty"].sum() == 1
+    np.testing.assert_allclose(stops.loc[stops["green"], "loss_s"], 20, atol=1e-6)
+    vsc = calibration.vsc_losses(*tables)
+    assert len(vsc) >= 3
+    assert vsc["loss_s"].median() == pytest.approx(20, abs=5)
+
+
+def test_delay_fit_recovers_known_parameters():
+    """20,000 stops: the errors are near 0.01, and the margin of 0.05 is well above them."""
+    uniforms = np.random.default_rng(SEED).uniform(size=20_000)
+    lane_s = np.round(23 + np.array([car.pit_delay(u, 0.8, 0.4) for u in uniforms]), 1)
+    found = calibration.fit_delay(lane_s)
+    assert found["median"] == pytest.approx(0.8, abs=0.05)
+    assert found["spread"] == pytest.approx(0.4, abs=0.05)
+
+
+def test_c4_simulated_delays_have_the_quantiles_of_the_real_ones(table, raw):
+    """Each real quantile is within the 99% of the simulated samples with as many stops.
+
+    With 99% and 5 quantiles, a correct model would fail about once in 20 or more. Both samples are
+    centred on their own mean, as the delay has zero mean.
+    """
+    fit = calibration.fit_pace(table)
+    stops = calibration.pit_losses(table, raw["pit_stops"], raw["race_control"], fit)
+    real = stops.loc[~stops["penalty"], "lane_s"].to_numpy()
+    median, spread = calibration.fit_delay(real)
+    uniforms = np.random.default_rng(SEED).uniform(size=(2000, len(real)))
+    simulated = np.array([[car.pit_delay(u, median, spread) for u in row] for row in uniforms])
+    simulated -= simulated.mean(axis=1, keepdims=True)
+    levels = [0.1, 0.25, 0.5, 0.75, 0.9]
+    low, high = np.quantile(np.quantile(simulated, levels, axis=1), [0.005, 0.995], axis=1)
+    quantiles = np.quantile(real - real.mean(), levels)
+    assert ((low <= quantiles) & (quantiles <= high)).all(), (low, quantiles, high)
+
+
+def test_drawn_parameters_keep_errors_and_correlations():
+    """Margin: 4 standard errors, 1 / sqrt(n) for unit deviations and correlations."""
+    n = 20_000
+    errors, correlation = np.array([0.3, 0.02]), 0.6
+    covariance = np.outer(errors, errors) * np.array([[1, correlation], [correlation, 1]])
+    drawn = calibration.draw_values([80.0, 0.05], covariance, SEED, np.arange(n))
+    scaled = (drawn - [80.0, 0.05]) / errors
+    margin = 4 / np.sqrt(n)
+    assert (np.abs(scaled.mean(axis=0)) < margin).all()
+    assert (np.abs(scaled.std(axis=0) - 1) < margin).all()
+    assert abs(np.corrcoef(scaled.T)[0, 1] - correlation) < margin
+    again = calibration.draw_values([80.0, 0.05], covariance, SEED, [7])
+    np.testing.assert_array_equal(again[0], drawn[7])
+
+
+def test_every_parameter_in_configs_has_unit_and_origin():
+    for race in CIRCUITS:
+        config = files.load_config(race)
+        blocks = [value for name, value in config["lap_time"].items() if name != "correlations"]
+        for block in blocks + list(config["pit_stop"].values()):
+            assert block["unit"] and block["origin"] in ("data", "paper", "assumption")
+
+
+def leaves(content, path=()):
+    """Every value of nested dictionaries and lists, by its path."""
+    if not isinstance(content, dict | list):
+        return {path: content}
+    items = content.items() if isinstance(content, dict) else enumerate(content)
+    return {k: v for key, inner in items for k, v in leaves(inner, (*path, key)).items()}
+
+
+def test_configs_are_the_current_fit(table, raw):
+    """The whole file: it is not edited by hand, nor left behind when the fit changes. The margin
+    is one unit of the last stored digit, which another machine may round differently."""
+    race = table["race"].iloc[0]
+    stored = leaves(files.load_config(race))
+    fresh = leaves(calibration.calibrate(race, table, raw)[0])
+    assert stored.keys() == fresh.keys()
+    for path, value in fresh.items():
+        if isinstance(value, float):
+            digits = 3 if "correlations" in path else 4 if "delay" in path else 5
+            value = pytest.approx(value, abs=1.1 * 10**-digits)
+        assert stored[path] == value, path
+
+
+def without_errors(content):
+    """The same file with every error at zero, so that nothing varies between scenarios."""
+    if not isinstance(content, dict):
+        return content
+    return {k: 0.0 if k == "error" else without_errors(v) for k, v in content.items()}
+
+
+@pytest.mark.parametrize("race", CIRCUITS)
+def test_every_field_of_the_core_is_its_entry_in_the_config(race):
+    config = files.load_config(race)
+    lap, stop = config["lap_time"], config["pit_stop"]
+    cars = list(lap["base"]["cars"])
+    pace, wear, loss = lap["compound_pace"], lap["wear"], stop["typical_loss"]
+    # Compounds and track statuses in the order of the state.
+    expected = {
+        "laps": 20,
+        "base": [lap["base"]["cars"][number]["value"] for number in cars],
+        "fuel": lap["fuel"]["value"],
+        "compound_pace": [0.0, pace["MEDIUM"]["value"], pace["HARD"]["value"]],
+        "wear": [wear["SOFT"]["value"], wear["MEDIUM"]["value"], wear["HARD"]["value"]],
+        "noise_persistence": lap["noise_persistence"]["value"],
+        "noise_deviation": [lap["noise"]["cars"][number]["value"] for number in cars],
+        "typical_loss": [loss["green"]["value"], loss["vsc"]["value"], np.nan],
+        "delay_median": stop["delay"]["median"]["value"],
+        "delay_spread": stop["delay"]["spread"]["value"],
+        "oldest_tyre": [lap["oldest_tyre"][name] for name in ("SOFT", "MEDIUM", "HARD")],
+    }
+    assert loss["safety_car"]["value"] is None
+    assert set(expected) == {field.name for field in fields(Parameters)}
+    found = calibration.race_parameters(without_errors(config), 20, SEED, np.arange(3))
+    for name, value in expected.items():
+        value = np.broadcast_to(value, np.shape(getattr(found, name)))
+        np.testing.assert_allclose(getattr(found, name), value, rtol=1e-12, err_msg=name)
+
+
+@pytest.mark.parametrize("race", CIRCUITS)
+def test_parameters_vary_with_the_errors_and_correlations_of_the_config(race):
+    """Margin: 4 standard errors, 1 / sqrt(2 n) for a deviation and 1 / sqrt(n) for a correlation."""
+    n = 4000
+    config = files.load_config(race)
+    lap, loss = config["lap_time"], config["pit_stop"]["typical_loss"]
+    p = calibration.race_parameters(config, 20, SEED, np.arange(n))
+    drawn = np.hstack([p.base, p.fuel, p.compound_pace[:, 1:], p.wear, p.typical_loss[:, :2]])
+    entries = [*lap["base"]["cars"].values(), lap["fuel"]]
+    entries += [lap["compound_pace"][name] for name in ("MEDIUM", "HARD")]
+    entries += [lap["wear"][name] for name in ("SOFT", "MEDIUM", "HARD")]
+    entries += [loss["green"], loss["vsc"]]
+    errors = np.array([entry["error"] for entry in entries])
+    assert (np.abs(drawn.std(axis=0) / errors - 1) < 4 / np.sqrt(2 * n)).all()
+    correlation = np.eye(len(entries))
+    for i, row in enumerate(lap["correlations"]["lower_triangle"]):
+        correlation[i, : i + 1] = correlation[: i + 1, i] = row
+    assert (np.abs(np.corrcoef(drawn.T) - correlation) < 4 / np.sqrt(n)).all()
+
+
+@pytest.mark.parametrize("race", CIRCUITS)
+def test_core_runs_with_the_parameters_of_a_circuit(race):
+    """E1 and E3 with the calibrated values, drawn once per scenario."""
+    config = files.load_config(race)
+    cars = len(config["lap_time"]["base"]["cars"])
+
+    def run(scenarios):
+        shape = (1, cars)
+        start = State(
+            H=0.2 * np.arange(cars)[None],
+            c=np.full(shape, MEDIUM, dtype=np.int8),
+            e=np.zeros(shape, dtype=np.int16),
+            u=np.zeros(shape, dtype=np.int8),
+            alive=np.ones(shape, dtype=np.int8),
+            z=np.zeros(1, dtype=np.int8),
+            z_age=np.zeros(1, dtype=np.int16),
+            t=1,
+        )
+
+        def policy(state):
+            return np.full(state.H.shape, 3 if state.t == 10 else 0)
+
+        parameters = calibration.race_parameters(config, 20, SEED, scenarios)
+        return simulate(start, policy, parameters, SEED, scenarios)
+
+    result = run(np.arange(6))
+    assert np.isfinite(result.H).all() and len(np.unique(result.H[:, 0])) == 6
+    np.testing.assert_array_equal(run(np.arange(6)).H, result.H)
+    np.testing.assert_array_equal(run([4, 1]).H, result.H[[4, 1]])
+    # Mean lap of the first car against the values of the file, well beyond their error.
+    entry = config["lap_time"]["base"]["cars"]
+    assert result.H[:, 0].mean() / 20 == pytest.approx(next(iter(entry.values()))["value"], abs=3)

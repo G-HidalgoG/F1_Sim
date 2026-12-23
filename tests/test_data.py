@@ -67,6 +67,15 @@ def test_every_source_lap_is_in_the_table_once(stored):
     assert set(zip(raw["laps"]["driver_number"], raw["laps"]["lap_number"], strict=True)) <= rows
 
 
+def test_no_clean_lap_just_before_a_retirement(stored):
+    raw, table = stored
+    retired = raw["results"].query("status == 'Retired'")
+    assert len(retired) > 0
+    for car, last in zip(retired["driver_number"], retired["laps"], strict=True):
+        late = table[(table["car"] == car) & (table["lap"] > last - 5)]
+        assert len(late) > 0 and not late["clean"].any()
+
+
 def race_control(*rows):
     """Messages as (seconds, category, flag, scope, sector, message)."""
     columns = ["seconds", "category", "flag", "scope", "sector", "message"]
@@ -102,7 +111,9 @@ def small_race():
         "stints": pd.DataFrame(stints, columns=stint_columns),
         "pit_stops": pd.DataFrame({"driver_number": [2], "lap_number": [3]}),
         "race_control": race_control((0, "Flag", "GREEN", "Track", None, "GREEN LIGHT")),
-        "results": pd.DataFrame({"driver_id": ["a", "b"], "driver_number": [1, 2], "laps": 5}),
+        "results": pd.DataFrame({"driver_id": ["a", "b"], "driver_number": [1, 2], "laps": 5}).assign(
+            status="Finished"
+        ),
         "jolpica_laps": pd.DataFrame(jolpica),
     }
 
@@ -158,6 +169,49 @@ def test_time_missing_in_both_sources_is_not_valid_from_there():
     assert list(table.loc[1, "valid_for_gaps"]) == [True, True, False, False, False]
     assert table.loc[1, "H"].isna().sum() == 3
     assert not table.loc[1, "clean"][3:].any()
+
+
+def second_car_without_stop(raw, times):
+    """The second car runs the whole race on one set of tyres, with these lap times."""
+    raw["pit_stops"] = raw["pit_stops"].iloc[:0]
+    raw["stints"] = raw["stints"].drop(index=2)
+    raw["stints"].loc[1, "lap_end"] = 5
+    raw["laps"]["is_pit_out_lap"] = False
+    raw["laps"].loc[5:, "lap_duration"] = times
+    raw["jolpica_laps"].loc[5:, "lap_time_s"] = times
+
+
+def test_lap_in_which_the_car_is_lapped_is_not_clean():
+    """The leader passes it on lap 3. On lap 4 it is still one lap down, but nobody passes it."""
+    raw = small_race()
+    second_car_without_stop(raw, [105.0, 100.0, 230.0, 90.0, 100.0])
+    table = build(raw)
+    assert list(table.loc[2, "clean"]) == [False, True, False, True, True]
+    assert list(table.loc[1, "clean"]) == [False, True, True, True, True]
+
+
+def test_losing_a_position_is_not_being_lapped():
+    raw = small_race()
+    raw["laps"].loc[2, "lap_duration"] = 130.0
+    table = build(raw)
+    assert table.loc[(1, 3), "H"] > table.loc[(2, 3), "H"] and table.loc[(1, 3), "clean"]
+
+
+def test_lap_is_not_clean_if_it_is_not_known_whether_the_car_is_lapped():
+    """The leader keeps running without a time from lap 4, and may lap the other on its lap 3."""
+    raw = small_race()
+    second_car_without_stop(raw, [105.0, 100.0, 230.0, 90.0, 100.0])
+    remove_leader_time(raw, 4)
+    assert list(build(raw).loc[2, "clean"]) == [False, True, False, False, False]
+
+
+def test_last_laps_before_a_retirement_are_not_clean(monkeypatch):
+    monkeypatch.setattr(calibration, "LAPS_BEFORE_RETIREMENT", 2)
+    raw = small_race()
+    raw["results"].loc[0, "status"] = "Retired"
+    table = build(raw)
+    assert list(table.loc[1, "clean"]) == [False, True, True, False, False]
+    assert list(table.loc[2, "clean"]) == [False, True, False, False, True]
 
 
 def remove_leader_time(raw, lap):

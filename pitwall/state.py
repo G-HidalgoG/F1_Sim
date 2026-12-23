@@ -28,17 +28,28 @@ class State:
     z: np.ndarray  # (N,) int8: track status
     z_age: np.ndarray  # (N,) int16, laps: time spent in `z`
     t: int  # lap about to start, from 1; T + 1 once the race is over
+    r: np.ndarray | None = None  # (N, C) float64, s: current noise of the lap time, 0 by default
+
+    def __post_init__(self):
+        if self.r is None:
+            self.r = np.zeros(self.H.shape)
 
 
 @dataclass
 class Parameters:
-    """Constant times. Each one is a number or an array that broadcasts to (N, C):
-    (C,) if it varies per car, (N, 1) if it varies per scenario.
-    """
+    """What `car.py` needs. To vary per scenario, an array takes N as its first dimension."""
 
     laps: int  # T
-    lap_time: float | np.ndarray  # s
-    pit_loss: float | np.ndarray  # s
+    base: float | np.ndarray  # s: pace of each car, (C,) or (N, C)
+    fuel: float | np.ndarray  # s/lap: gained on each lap, a number or (N, 1)
+    compound_pace: np.ndarray  # s: per compound, when new, (3,) or (N, 3)
+    wear: np.ndarray  # s/lap: per compound, (3,) or (N, 3)
+    noise_persistence: float  # fraction of the noise kept from one lap to the next
+    noise_deviation: float | np.ndarray  # s: of each car, (C,)
+    typical_loss: np.ndarray  # s: of a stop, per track status, (3,) or (N, 3)
+    delay_median: float  # s
+    delay_spread: float
+    oldest_tyre: np.ndarray  # laps: per compound, oldest age seen in the data, (3,)
 
 
 @dataclass

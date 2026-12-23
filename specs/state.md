@@ -16,12 +16,15 @@ Common contract. Every block that uses the core loads it.
 | `c` | N, C | int8 | | Compound: 0 soft, 1 medium, 2 hard |
 | `e` | N, C | int16 | laps | Tyre age |
 | `u` | N, C | int8 | | 1 if two compounds have already been used |
+| `r` | N, C | float64 | s | Current noise of the car's lap time, 0 by default at the start |
 | `alive` | N, C | int8 | | 1 if still in the race |
 | `z` | N | int8 | | Track: 0 green, 1 VSC, 2 safety car |
 | `z_age` | N | int16 | laps | Laps the track has spent in `z` |
 | `t` | one | int | laps | Lap about to start |
 
 `H` is the only quantity that sets positions. The order comes from sorting `H`; the gap is the difference between two consecutive cars. **They are not stored.** The first car has no gap: it is handled separately, not with a 0.
+
+`r` is updated once per lap and car, with one draw (`specs/car.md`), and continues through pit stops. It is part of the state because the noise of a lap depends on that of the previous one: without it, stopping and resuming would not give the same race.
 
 ## Actions
 
@@ -41,7 +44,8 @@ simulate(state, policy, parameters, seed, scenarios,
 - `simulate` runs from `state.t` to $T$. If `car` and `action` are given, that action is forced on the first lap and `policy` decides afterwards.
 - `result` contains, per scenario and car: final position, final `H`, and whether it finished.
 - A state with N = 1 can be repeated for N scenarios. This is how a simulation starts from the real race.
-- Parameters may vary per scenario. This accounts for them not being known exactly.
+- Parameters are drawn once per scenario, with their errors and correlations. This accounts for them not being known exactly. The noise and the delay of the stops are taken as exact.
+- A stop with a track status whose loss is not known is an error. Tyres older than any in the clean laps of the data give a warning.
 - `scenarios` is an array with the N scenario numbers. `policy(state)` returns the actions, with shape (N, C). If the starting state has one scenario, it is repeated for all of them before the policy sees it.
 - Laps go from 1 to $T$. When the race ends, `state.t` is $T+1$.
 - Final positions: cars still in the race first, by `H` from lowest to highest; then retired cars, from highest to lowest `H`. Equal times are ordered by car index.
@@ -52,7 +56,7 @@ Each number is computed from its key, not drawn from a sequence:
 
 $$\omega=\text{uniform}(\text{seed},\ \text{scenario},\ \text{car},\ \text{lap},\ \text{use})$$
 
-`use` is a fixed integer per type of draw: track, pace, pit stop, retirement, and overtaking. For overtaking, the key also includes the rival.
+`use` is a fixed integer per type of draw: track, pace, pit stop, retirement, overtaking, and parameters. For overtaking, the key also includes the rival. For parameters, the number of the parameter takes the place of the car, and the lap is 0.
 
 Consequences the design needs:
 - Two actions simulated with the same seed and scenario live the same race, except for what the action changes.

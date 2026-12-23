@@ -30,9 +30,11 @@ def test_retired_cars_go_last_and_ties_by_index():
 
 def test_repeat_state():
     state = one_scenario()
+    np.testing.assert_array_equal(state.r, [[0.0, 0.0]])  # no noise by default
+    state.r[0, 1] = 0.4
     repeated = repeat_state(state, 3)
     assert repeated.t == 5
-    for name in ("H", "c", "e", "u", "alive", "z", "z_age"):
+    for name in ("H", "c", "e", "u", "alive", "z", "z_age", "r"):
         original, copy = getattr(state, name), getattr(repeated, name)
         assert copy.dtype == original.dtype
         assert copy.shape == (3, *original.shape[1:])

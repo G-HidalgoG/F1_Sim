@@ -1,4 +1,5 @@
-"""Entry point. `data` downloads a race once, stores it, and builds its lap table."""
+"""Entry point. `data` downloads a race once, stores it, and builds its lap table. `calibrate`
+fits the parameters of a single car on it and writes them in `configs/`."""
 
 import argparse
 
@@ -13,6 +14,9 @@ CIRCUITS = {
     "spielberg": ("Spielberg", "red_bull_ring"),
 }
 
+# Madring is out: the pattern of its hard tyres is not explained.
+CALIBRATED = ("hungaroring", "spielberg")
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -20,8 +24,13 @@ def main():
     data = commands.add_parser("data", help="download a race and build its lap table")
     data.add_argument("--circuit", choices=sorted(CIRCUITS), required=True)
     data.add_argument("--refresh", action="store_true", help="download it again")
+    calibrate = commands.add_parser("calibrate", help="fit the parameters of a circuit")
+    calibrate.add_argument("--circuit", choices=CALIBRATED, required=True)
     args = parser.parse_args()
-    run_data(args.circuit, args.refresh)
+    if args.command == "data":
+        run_data(args.circuit, args.refresh)
+    else:
+        run_calibrate(args.circuit)
 
 
 def run_data(circuit, refresh):
@@ -42,6 +51,21 @@ def run_data(circuit, refresh):
     print("\nD2, laps with a different position:", len(order))
     if len(order):
         print(order.to_string(index=False))
+
+
+def run_calibrate(circuit):
+    race = f"{YEAR}_{circuit}"
+    raw, table = files.load_raw(race), files.load_lap_table(race)
+    parameters, fit, stops, vsc = calibration.calibrate(race, table, raw)
+    files.save_config(race, parameters)
+
+    print(f"{race}: written in configs/\n", fit.parameters.round(4).to_string(), sep="\n")
+    compounds = calibration.compare_compounds(fit, table, (10, 20, 30))
+    print("\nTotal time of a stint against another compound:", compounds.round(2).to_string(), sep="\n")
+    print("\nStops with a green track:", stops[stops["green"]].round(2).to_string(), sep="\n")
+    print("\nStops under a VSC:", vsc.round(2).to_string(), sep="\n")
+    print("\nDelay:", parameters["pit_stop"]["delay"])
+    print(f"Noise kept per lap: {fit.persistence:.3f} +- {fit.persistence_error:.3f}")
 
 
 def download(openf1_name, jolpica_name):

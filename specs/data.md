@@ -25,7 +25,10 @@ Laps that belong to no stint (in Hungary 2026: car 77 lap 14, car 11 lap 49, car
 
 Track status comes from race control messages. `date_start` is used only to place each message within a lap. A neutralization lasts from its deployment to the track clear message. If in doubt, the lap is not clean.
 
-**Clean lap**: green track for the whole lap, no pit stop, not the first lap, valid for gaps, without doubtful tyres, and more than 2.5 s behind the car ahead at both the start and the end of the lap. The gap at the start is the one at the end of the previous lap; the first car has no gap and meets the condition. In Hungary 2026, checking only the end gives 741 clean laps instead of 652, and the 89 extra ones are on average 0.74 s above the clean median of their car. If a car still running has no valid `H` at the start or the end of a lap, no car has a clean lap there, because the car ahead is not known. A yellow flag in any sector makes the lap not clean, even without a neutralization. The 2.5 is an assumption and is reviewed when fitting traffic.
+**Clean lap**: green track for the whole lap, no pit stop, not the first lap, valid for gaps, without doubtful tyres, more than 2.5 s behind the car ahead at both the start and the end of the lap, not being lapped, and not just before a retirement. The gap at the start is the one at the end of the previous lap; the first car has no gap and meets the condition. In Hungary 2026, checking only the end gives 682 clean laps instead of 609, and the 73 extra ones are on average 0.69 s above the clean median of their car. If a car still running has no valid `H` at the start or the end of a lap, no car has a clean lap there, because the car ahead is not known. A yellow flag in any sector makes the lap not clean, even without a neutralization. The 2.5 is an assumption and is reviewed when fitting traffic.
+
+- **Being lapped**: during the lap, some other car gains a full lap on this one. It is computed from `H`: at the end of each lap, count how many more laps each other car has completed. The gap to the car ahead does not show it, because it only compares cars on the same lap. A car that is already a lap down, but that nobody laps again on that lap, keeps it clean. If a missing `H` makes it impossible to know, the lap is not clean.
+- **Just before a retirement**: the last 5 completed laps of a car that retires, and the lap in which it stops. The 5 is an assumption. The rule does not look at the lap time.
 
 ## What is calibrated
 
@@ -34,17 +37,19 @@ Track status comes from race control messages. `date_start` is used only to plac
 | Base pace of each car | Clean, from the race and not from qualifying |
 | Fuel and track evolution | Clean, effect common to all cars |
 | Degradation and advantage of each compound | Clean, together with the two above |
-| Noise per lap | Residuals of the fit |
+| Noise per lap | Residuals of the fit: a deviation per car, and the fraction that lasts to the next lap, per race. Cars with fewer than 10 clean laps take the deviation of all of them |
 | Traffic | Laps with a small gap, compared with clean pace |
 | Overtaking | Pairs of nearby cars, with gap and pace difference |
-| Pit loss | Lap times of the pit laps and time in the pit lane, separated by track status. Not the stationary time, which is often missing. Stops where a penalty is served are excluded |
+| Pit loss | Lap times of the pit laps minus their expected times, in stops without traffic. Under a VSC, against the cars within 8 s on track that did not stop. The delay, from the time in the pit lane. Not the stationary time, which is often missing. Stops where a penalty is served are excluded |
 | Neutralizations and retirements | Several seasons |
 
-The single-car fit is a joint regression. Fuel and degradation cannot be separated within a single stint, because both advance with the lap. They are separated by comparing cars with different tyre ages on the same lap.
+The single-car fit has two steps, with all the cars together. The first gives compounds and wear, with one effect per lap common to all the cars. With those fixed, the second gives the base pace of each car and the straight fuel line. Fuel and degradation cannot be separated within a single stint, because both advance with the lap. They are separated by comparing cars with different tyre ages on the same lap. The errors are grouped by stint, because its laps are not independent. The exception is the cars with clean laps in a single stint: their residuals say nothing about the error of their base pace, so the part of their laps in the errors comes from the noise model, with the deviation of the car and the persistence of the race.
 
 Negative slopes and other awkward results are not discarded. If they appear, investigate why.
 
 Each parameter is stored with its value, its error, its number of data points, and its origin.
+
+Madring 2026 is not calibrated: the pattern of its hard tyres is not explained.
 
 ## Caution with 2026
 

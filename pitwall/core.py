@@ -1,7 +1,11 @@
 """NumPy reference of the core: written to be read and checked, not to be fast."""
 
+import warnings
+
 import numpy as np
 
+from pitwall import car
+from pitwall.rng import PACE, PIT_STOP, uniform
 from pitwall.state import ACTION_COMPOUND, NO_STOP, Result, State, positions, repeat_state
 
 
@@ -9,33 +13,51 @@ def advance_lap(state, actions, parameters, seed, scenarios):
     """Run lap `state.t` and return the state at the start of the next one.
 
     `actions` has shape (N, C); those of retired cars must be valid but have no effect. `scenarios`
-    holds the N scenario numbers. Times are constant, so `seed` and `scenarios` have no effect yet.
+    holds the N scenario numbers. The lap time is that of a green track: its status only changes
+    the loss of a stop.
     """
     shape = state.H.shape
     if np.shape(actions) != shape or len(scenarios) != shape[0]:
         raise ValueError("state, actions, and scenarios must have the same number of scenarios")
     if np.any(np.less(actions, 0) | np.greater_equal(actions, len(ACTION_COMPOUND))):
         raise ValueError(f"actions must be between 0 and {len(ACTION_COMPOUND) - 1}")
-    lap_time = np.broadcast_to(parameters.lap_time, shape)
-    pit_loss = np.broadcast_to(parameters.pit_loss, shape)
-    H, c, e, u = state.H.copy(), state.c.copy(), state.e.copy(), state.u.copy()
+    p = parameters
+    base, fuel = np.broadcast_to(p.base, shape), np.broadcast_to(p.fuel, shape)
+    deviation = np.broadcast_to(p.noise_deviation, shape)
+    pace, wear, loss = (
+        _per_scenario(x, shape[0]) for x in (p.compound_pace, p.wear, p.typical_loss)
+    )
+    H, c, e, u, r = (x.copy() for x in (state.H, state.c, state.e, state.u, state.r))
 
     for n, i in np.ndindex(shape):
         if not state.alive[n, i]:
             continue
-        time = lap_time[n, i]
+        key = (seed, scenarios[n], i, state.t)
         compound = ACTION_COMPOUND[actions[n, i]]
         if compound != NO_STOP:
-            time += pit_loss[n, i]
+            if np.isnan(loss[n, state.z[n]]):
+                raise ValueError(f"no pit loss is known for track status {state.z[n]}")
+            delay = car.pit_delay(uniform(*key, PIT_STOP), p.delay_median, p.delay_spread)
+            H[n, i] += car.pit_time_lost(state.z[n], loss[n], delay)
             if compound != c[n, i]:
                 u[n, i] = 1
             c[n, i] = compound
             e[n, i] = 0
-        H[n, i] += time
+        r[n, i] = car.next_noise(r[n, i], uniform(*key, PACE), p.noise_persistence, deviation[n, i])
+        H[n, i] += car.lap_time(
+            c[n, i], e[n, i], state.t, base[n, i], fuel[n, i], pace[n], wear[n], r[n, i]
+        )
         e[n, i] += 1
 
+    if np.any((state.alive == 1) & (e - 1 > np.asarray(p.oldest_tyre)[c])):
+        warnings.warn("tyres older than any in the data: their wear is extrapolated", stacklevel=2)
     # The track status does not change yet, so it only gets older.
-    return State(H, c, e, u, state.alive.copy(), state.z.copy(), state.z_age + 1, state.t + 1)
+    z, alive = state.z.copy(), state.alive.copy()
+    return State(H, c, e, u, alive, z, state.z_age + 1, state.t + 1, r)
+
+
+def _per_scenario(values, n):
+    return np.broadcast_to(values, (n, np.shape(values)[-1]))
 
 
 def simulate(state, policy, parameters, seed, scenarios, car=None, action=None):

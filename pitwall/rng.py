@@ -7,7 +7,7 @@ import numpy as np
 from numba import njit
 
 # Values of `use`, one per type of draw. Changing them changes every simulation.
-TRACK, PACE, PIT_STOP, RETIREMENT, OVERTAKING = range(5)
+TRACK, PACE, PIT_STOP, RETIREMENT, OVERTAKING, PARAMETERS = range(6)
 
 MASK = np.uint64(0xFFFFFFFF)
 WORD = np.uint64(32)

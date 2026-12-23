@@ -54,6 +54,8 @@ Keep one thin entry point: `main.py`.
 
 `python main.py data --circuit <circuit>` downloads a race if it is not stored, builds its lap table, and prints the D1 and D2 checks. `--refresh` downloads it again. `main.py` holds the name of each circuit in both sources.
 
+`python main.py calibrate --circuit <circuit>` fits the single-car parameters of a stored race and writes them in `configs/`, with their unit, origin, error, and correlations. These files are not edited by hand.
+
 Specs, one per area. Open only the ones the block asks for:
 - [State](./specs/state.md) — common contract: state, actions, interface, and randomness. It prevails over the others.
 - [Data](./specs/data.md) — sources, cleaning, and calibration.
@@ -115,7 +117,7 @@ Build one block at a time, in order, unless the user asks to run independent blo
 - **Goal:** calibrated lap time and pit stop. Do not go further until it matches real data.
 - **Depends on:** 2, 3
 - **Context:** `specs/state.md`, `specs/data.md`, `specs/car.md`
-- **Files:** `pitwall/car.py`, `pitwall/calibration.py`, `pitwall/core.py`, `configs/`, `tests/test_car.py`, `tests/test_calibration.py`, `reports/car.md`
+- **Files:** `pitwall/car.py`, `pitwall/calibration.py`, `pitwall/core.py`, `pitwall/state.py`, `pitwall/rng.py`, `pitwall/io/files.py`, `main.py`, `configs/`, `tests/test_car.py`, `tests/test_calibration.py`, `tests/test_core.py`, `tests/test_state.py`, `tests/test_data.py`, `reports/car.md`
 - **Done when:** D4 and C1 to C4.
 - **Parallel subtasks (optional):** none
 

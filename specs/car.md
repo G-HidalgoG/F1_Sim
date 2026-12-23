@@ -10,31 +10,24 @@ $$\tau = \text{base}_i - f\,t + v_c + g_c(e) + \text{noise}$$
 - $f$: seconds gained per lap as fuel burns and the track improves.
 - $v_c$: pace difference of compound $c$ when new, relative to the soft.
 - $g_c(e)$: degradation, with $g_c(0)=0$.
-- noise: normal with zero mean and a standard deviation per car.
+- noise: normal with zero mean. It fades from lap to lap: $r_t=\rho\,r_{t-1}+\sqrt{1-\rho^2}\,\sigma_i\,\xi_t$, with $\xi_t$ standard normal, one draw per car and lap. $\rho$ is estimated for each race and $\sigma_i$ for each car. It starts at 0 by default and continues through pit stops.
 
 This is **the only lap time function in the project**. The planner, the base policy table, and the simulator all call the same one.
 
 ## Degradation
 
-Two candidates are fitted, and the choice is made with data not used in the fit:
-
-- line: $g_c(e)=\alpha_c\,e$
-- parabola: $g_c(e)=\alpha_c\,e+\beta_c\,e^2$
-
-A sharp final drop is added only if it improves prediction on long stints. Never extrapolate beyond the maximum observed age without a warning.
+Straight line: $g_c(e)=\alpha_c\,e$. A parabola did not predict stints left out of the fit better by more than the noise in any of the three races. Never extrapolate beyond the maximum age observed in the clean laps (`oldest_tyre` in `configs/`) without a warning.
 
 ## Pit stop
 
 The time lost is $L(z)+\text{delay}$.
 
 - $L(z)$: typical loss, depending on the track status. It is smaller under a neutralization.
-- delay: random variable with a long tail towards slow stops and zero mean. Log-normal and log-logistic are compared.
+- delay: random variable with a long tail towards slow stops and zero mean. It is a log-logistic minus its mean; a log-normal fitted equally well.
 
 ## Tests
 
-- **C1.** On real stints not used for calibration, the mean prediction error is compared with that of a model without degradation, and improves on it.
-- **C2.** The total time of a car without traffic falls within the simulated 90% interval.
-- **C3.** When new, the soft is faster than the medium and the medium faster than the hard, unless the circuit's data says otherwise.
+- **C1.** On stints left out of the fit, the mean absolute error is lower than that of a model without degradation by more than the noise: 2 errors of the difference, with the laps grouped by stint.
+- **C2.** On stints left out of the fit, the share whose total time falls within the simulated 90% interval is within 2 binomial errors of 90%, in each race. The cars that were not lapped are reported too, without the stops in traffic. Known limit, accepted: it fails in Hungary (41 of 52) and Spielberg (39 of 49), so the 90% intervals cover about 80%. It is revisited in Block 6 with real races.
+- **C3.** When new, the soft is faster than the medium and the medium faster than the hard, unless the circuit's data says otherwise. Known limit of the data, accepted as inconclusive: in Hungary and Spielberg the order cannot be measured, because every difference is within 1.6 errors of zero.
 - **C4.** The simulated delays have the same quantiles as the real ones, within sampling error.
-
-The user approves the margin of C1 and C2 after seeing the first fit.

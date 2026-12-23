@@ -1,10 +1,12 @@
-"""Local copy of the races: raw tables from the sources and the lap table, in Parquet."""
+"""Local copy of the races, in Parquet, and parameters of each circuit, in YAML."""
 
 from pathlib import Path
 
 import pandas as pd
+import yaml
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
+CONFIG_DIR = Path(__file__).resolve().parents[2] / "configs"
 RAW_TABLES = (
     "laps",
     "stints",
@@ -41,6 +43,17 @@ def load_lap_table(race: str) -> pd.DataFrame:
 def stored_races() -> list[str]:
     """Races with a lap table."""
     return sorted(path.parent.name for path in DATA_DIR.glob("*/lap_table.parquet"))
+
+
+def save_config(race: str, parameters: dict) -> None:
+    CONFIG_DIR.mkdir(exist_ok=True)
+    header = "# Written by `python main.py calibrate`. Origin is `data`, `paper`, or `assumption`.\n"
+    text = yaml.safe_dump(parameters, sort_keys=False, default_flow_style=None, width=100)
+    (CONFIG_DIR / f"{race}.yaml").write_text(header + text)
+
+
+def load_config(race: str) -> dict:
+    return yaml.safe_load((CONFIG_DIR / f"{race}.yaml").read_text())
 
 
 def _raw_path(race: str, name: str) -> Path:
