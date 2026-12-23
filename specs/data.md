@@ -19,6 +19,8 @@ One row per car and lap: race, car, lap, lap time and its source, accumulated ti
 
 The first lap comes from Jolpica: OpenF1's is 0.24 to 0.48 s too long, by a different amount per car. A time missing in OpenF1 is filled from Jolpica. Both are flagged. If neither has it, that lap and the car's later ones are marked as not valid for gaps.
 
+Laps that belong to no stint (in Hungary 2026: car 77 lap 14, car 11 lap 49, car 81 lap 56) stay in the lap table with compound and age missing; joining laps and stints must not drop them.
+
 Track status comes from race control messages. `date_start` is used only to place each message within a lap. A neutralization lasts from its deployment to the track clear message. If in doubt, the lap is not clean.
 
 **Clean lap**: green track for the whole lap, no pit stop, not the first lap, valid for gaps, and more than 2.5 s behind the car ahead. A yellow flag in any sector makes the lap not clean, even without a neutralization. The 2.5 is an assumption and is reviewed when fitting traffic.

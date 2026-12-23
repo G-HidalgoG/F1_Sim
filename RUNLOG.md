@@ -2,10 +2,10 @@
 
 ## Current State
 <!-- Rewrite on closing each block; keep under ~30 lines. Remove superseded decisions and resolved risks. A block is `done` only after its review passes and the user approves it. -->
-- **Blocks:** 1: in progress, its files are not committed yet. 2 to 12: todo.
+- **Blocks:** 1: done. 2 to 12: todo.
 - **Spec change (2026-12-23):** OpenF1 replaces FastF1, which now needs an F1TV subscription; Jolpica gives the first lap, missing times, and checks. Single-car functions are decorated with `@njit`.
 - **Active decisions:** none outside `SPEC.md`.
-- **Open risks:** availability of 2026 data and GPU support, both checked in Block 1. `specs/engines.md` is revisited before Block 8 and `specs/pitwall.md` before Block 11.
+- **Open risks:** data was checked with one race only (Hungary 2026). `torch` 2.16.0 conflicts with `cupy-cuda13x[ctk]` 14.3.0 (`nvidia-cublas`), so the `network` group is not in `pyproject.toml`; solve it before Block 9. `specs/engines.md` is revisited before Block 8 and `specs/pitwall.md` before Block 11.
 
 ## Log
 Append one entry per closed block or fix: a heading plus 4 brief lines in plain language. When the log exceeds ~15 entries, move the oldest to `RUNLOG_ARCHIVE.md`, after making sure any decision still in force is in Current State.
@@ -24,3 +24,9 @@ Append one entry per closed block or fix: a heading plus 4 brief lines in plain 
 - **Check:** `bash -n check.sh` passes. Not run: there is no code yet.
 - **Assumed:** the default decisions in section 1 of `SPEC.md`.
 - **Risks:** the models are not calibrated; the margins of C1 and C2 are set with the user after seeing the first fit.
+
+- **Date / Block:** 2026-12-23 — Block 1: Validate libraries and data
+- **Touched:** `pyproject.toml`, `pitwall/__init__.py`, `pitwall/io/` (`__init__.py`, `openf1_source.py`, `jolpica_source.py`), `tests/test_environment.py`, `reports/environment.md`, `specs/data.md` (laps without a stint)
+- **Check:** `./check.sh` passes. The `internet` and `gpu` tests, run apart, pass too; after the review fixes only `./check.sh` and `internet` were run again.
+- **Assumed:** exact versions pinned; CUDA libraries come from PyPI; 1 s pause between Jolpica pages, and on a 429 it waits for `Retry-After` and retries up to 5 times (1 s if the header is missing); "mostly present" means over 95% of sector times and gaps.
+- **Risks:** both data sources are free public services and may change or limit requests; Block 3 stores the data on disk. Hitting Jolpica's hourly limit can mean a long silent wait. Three laps belong to no stint (car 77 lap 14, car 11 lap 49, car 81 lap 56): Block 3 must keep those rows, without compound or age.

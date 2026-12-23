@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pitwall"
+version = "0.1.0"
+description = "F1 race simulator and pitwall"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy==2.4.6",
+    "scipy==1.18.1",
+    "numba==0.68.1",
+    "pandas==3.1.2",
+    "pyarrow==27.0.0",
+    "pyyaml==6.0.5",
+    "matplotlib==3.11.2",
+    "requests==2.34.2",
+    "pytest==9.2.0",
+    "ruff==0.17.8",
+]
+
+[project.optional-dependencies]
+# CuPy is published on PyPI as one wheel per CUDA version. The CUDA libraries
+# come from PyPI too, so only the NVIDIA driver has to be installed beforehand.
+gpu = [
+    "numba-cuda[cu13]==0.30.4",
+    "cupy-cuda13x[ctk]==14.3.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["pitwall*"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "internet: needs an internet connection",
+    "gpu: needs an NVIDIA GPU and the gpu dependency group",
+    "slow: takes a long time",
+]
