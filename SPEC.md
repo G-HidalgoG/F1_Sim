@@ -1,0 +1,188 @@
+# SPEC — F1 Simulator and Pitwall (version 2)
+
+> Active execution contract. Do not modify scope, files, or dependencies without prior approval.
+> Link to planning notes using repo-relative paths only (never `[[wikilinks]]`).
+
+## 1. Scope & Done Criteria
+- **Goal:** a single core that simulates a race from any state to the end. It is used to run full races (Monte Carlo) and a pitwall that recommends one action on each lap.
+- **Done criteria:** `main.py` simulates a full race with its report, and replays a past 2026 race giving a recommendation on each lap within the time limit, without using future data.
+- **Out of scope:** rain, red flags, sprints, lapped cars as traffic, qualifying and practice, and simulation within the lap.
+
+Default decisions, to be confirmed on approval:
+- **Actions:** continue, or pit and fit soft, medium, or hard. The list can be extended.
+- **Engine objective:** points for the final position plus a small term per position.
+- **Calibration:** one 2026 circuit first, then two different ones.
+- **Time limit per decision:** 5 s at the 95th percentile, excluding compilation, on the laptop (RTX 5070 with 8 GB, 32 GB of RAM, Linux Mint).
+
+## 2. Allowed Baseline & Minimal File Tree
+Workflow files allowed by default (do not flag in audits): `AGENTS.md`, `Rules.md`, `01_Discovery.md`, `02_Change.md`, `templates/`, `agents/`, `RUNLOG.md`, `RUNLOG_ARCHIVE.md`, `check.sh`, `.gitignore`, `README.md`, `.claude/skills/`, `specs/`, and `docs/`.
+
+```text
+main.py                    # entry point: race, calibrate, compare, pitwall
+pyproject.toml
+configs/                   # parameters per circuit and grid, in YAML, with their origin
+reports/                   # short results in Markdown
+pitwall/
+  state.py                 # state and actions
+  rng.py                   # random numbers by key
+  car.py                   # lap time and pit stop
+  track.py                 # traffic, overtaking, neutralizations, retirements
+  core.py                  # NumPy reference
+  core_numba.py            # parallel CPU
+  core_gpu.py              # GPU
+  calibration.py           # from lap table to parameters
+  monte_carlo.py           # full races and summary
+  policies.py              # single-car table and rivals
+  tracking.py              # from race data to state
+  engines/
+    rollout.py             # M0, M1, and M2
+    network.py             # M3 and M4
+    tree.py                # M5
+    compare.py             # comparison between engines
+  io/
+    fastf1_source.py       # FastF1 adapter
+    openf1_source.py       # OpenF1 adapter
+    live.py                # live adapter
+    files.py               # YAML, local tables, and reports
+tests/                     # test_<module>.py, and test_environment.py
+```
+
+Ignored by git: `data/`, `models/`, and `results/`.
+
+## 3. Modules & Contracts
+Keep one thin entry point: `main.py`.
+
+Specs, one per area. Open only the ones the block asks for:
+- [State](./specs/state.md) — common contract: state, actions, interface, and randomness. It prevails over the others.
+- [Data](./specs/data.md) — sources, cleaning, and calibration.
+- [Car](./specs/car.md) — lap time and pit stop.
+- [Race](./specs/race.md) — rivals, traffic, overtaking, and neutralizations.
+- [Compute](./specs/compute.md) — NumPy, Numba, GPU, and timing.
+- [Monte Carlo](./specs/monte_carlo.md) — full races and validation.
+- [Policies](./specs/policies.md) — base policy and rivals.
+- [Engines](./specs/engines.md) — decision engines and their comparison.
+- [Pitwall](./specs/pitwall.md) — race tracking and recommendation.
+
+| Module | Type (logic / I/O) | Input | Output |
+| --- | --- | --- | --- |
+| `pitwall/rng.py` | logic | seed, scenario, car, lap, use | uniform |
+| `pitwall/car.py` | logic | compound, age, lap, parameters | seconds |
+| `pitwall/track.py` | logic | gaps, arrival times, track, parameters | seconds and events |
+| `pitwall/core*.py` | logic | state, policy, parameters, seed | result |
+| `pitwall/calibration.py` | logic | lap table | parameters with their error |
+| `pitwall/monte_carlo.py` | logic | state, parameters, N | counts |
+| `pitwall/policies.py` | logic | parameters | action table |
+| `pitwall/engines/*` | logic | state, car, parameters, time, seed | recommendation |
+| `pitwall/tracking.py` | logic | state and new data | state |
+| `pitwall/io/*` | I/O | network or disk | tables and files |
+
+`car.py`, `track.py`, and `rng.py` are single-car functions, written once without decorators and wrapped by each version of the core.
+
+## 4. Dependencies & Adapters
+- **Approved libraries (closed list):** `numpy`, `scipy`, `numba` — computation; `pandas`, `pyarrow` — local tables; `pyyaml` — parameters; `matplotlib` — plots; `pytest`, `ruff` — checks. Optional group `gpu`: `numba-cuda`, `cupy`. Optional group `network`: `torch`.
+- **External APIs/SDKs:** FastF1 (`fastf1`) — `io/fastf1_source.py`; OpenF1 (`requests`) — `io/openf1_source.py`; live source, to be decided — `io/live.py`.
+
+## 5. Blocks
+Build one block at a time, in order, unless the user asks to run independent blocks in parallel. The codes (E1, D1...) are the tests described in each `specs/` file.
+
+### Block 1 — Validate libraries and data
+- **Goal:** confirm what the spec takes for granted before building on it.
+- **Depends on:** none
+- **Context:** `specs/data.md`, `specs/compute.md`
+- **Files:** `pyproject.toml`, `pitwall/__init__.py`, `pitwall/io/__init__.py`, `pitwall/io/fastf1_source.py`, `pitwall/io/openf1_source.py`, `tests/test_environment.py`, `reports/environment.md`
+- **Done when:** the report says, with evidence, whether: FastF1 gives laps, sectors, line crossing time, compound, age, and track status for a 2026 race; OpenF1 gives gaps and pit stops for the same race; an undecorated function runs in parallel wrapped with `@njit`, and on the GPU wrapped with `numba-cuda`, and gives the same integers; CuPy works. A GPU failure is noted and does not block.
+- **Parallel subtasks (optional):** none
+
+### Block 2 — Contract and minimal core
+- **Goal:** state, actions, randomness, and `advance_lap` with constant times.
+- **Depends on:** 1
+- **Context:** `specs/state.md`
+- **Files:** `pitwall/state.py`, `pitwall/rng.py`, `pitwall/core.py`, `tests/test_state.py`, `tests/test_rng.py`, `tests/test_core.py`
+- **Done when:** E1 to E5.
+- **Parallel subtasks (optional):** none
+
+### Block 3 — Lap table
+- **Goal:** download, clean, and store the chosen races.
+- **Depends on:** 1
+- **Context:** `specs/data.md`, `pitwall/io/`
+- **Files:** `pitwall/io/fastf1_source.py`, `pitwall/io/openf1_source.py`, `pitwall/io/files.py`, `pitwall/calibration.py`, `main.py`, `tests/test_data.py`
+- **Done when:** D1 to D3.
+- **Parallel subtasks (optional):** none
+
+### Block 4 — Single car
+- **Goal:** calibrated lap time and pit stop. Do not go further until it matches real data.
+- **Depends on:** 2, 3
+- **Context:** `specs/state.md`, `specs/data.md`, `specs/car.md`
+- **Files:** `pitwall/car.py`, `pitwall/calibration.py`, `pitwall/core.py`, `configs/`, `tests/test_car.py`, `tests/test_calibration.py`, `reports/car.md`
+- **Done when:** D4 and C1 to C4.
+- **Parallel subtasks (optional):** none
+
+### Block 5 — Race with rivals
+- **Goal:** traffic, overtaking, neutralizations, and retirements, in the NumPy reference.
+- **Depends on:** 4
+- **Context:** `specs/state.md`, `specs/car.md`, `specs/race.md`, and the "What is calibrated" section of `specs/data.md`
+- **Files:** `pitwall/track.py`, `pitwall/core.py`, `pitwall/calibration.py`, `configs/`, `tests/test_track.py`, `tests/test_race.py`, `reports/race.md`
+- **Done when:** R1 to R7. R1 checks that pitting costs positions.
+- **Parallel subtasks (optional):** none
+
+### Block 6 — Numba and full races
+- **Goal:** parallel CPU core and Monte Carlo report. First use finished.
+- **Depends on:** 5
+- **Context:** `specs/state.md`, `specs/compute.md`, `specs/monte_carlo.md`
+- **Files:** `pitwall/core_numba.py`, `pitwall/monte_carlo.py`, `main.py`, `tests/test_numba.py`, `tests/test_monte_carlo.py`, `reports/timings.md`, `reports/validation.md`
+- **Done when:** N1 to N3 and M1 to M3.
+- **Parallel subtasks (optional):** none
+
+### Block 7 — GPU
+- **Goal:** GPU core and a measured criterion for when to use it. It can be postponed: no block depends on it.
+- **Depends on:** 6
+- **Context:** `specs/state.md`, `specs/compute.md`, `reports/environment.md`, and the skill `.claude/skills/optimize-for-gpu/SKILL.md`
+- **Files:** `pitwall/core_gpu.py`, `tests/test_gpu.py`, `reports/timings.md`
+- **Done when:** N4 and a table of times against Numba for several N.
+- **Parallel subtasks (optional):** none
+
+### Block 8 — Base policy and rollout
+- **Goal:** single-car table, engines M0, M1, and M2, and comparison between engines.
+- **Depends on:** 6
+- **Context:** `specs/state.md`, `specs/policies.md`, `specs/engines.md`
+- **Files:** `pitwall/policies.py`, `pitwall/engines/__init__.py`, `pitwall/engines/rollout.py`, `pitwall/engines/compare.py`, `main.py`, `tests/test_policies.py`, `tests/test_rollout.py`, `tests/test_compare.py`, `reports/engines.md`
+- **Done when:** P1 to P3 and X1 to X4.
+- **Parallel subtasks (optional):** none
+
+### Block 9 — Neural network engines
+- **Goal:** M3 and M4, compared with M2 at equal compute time. Experiment: a well-measured negative result also closes it.
+- **Depends on:** 8
+- **Context:** `specs/state.md`, `specs/compute.md`, `specs/engines.md`
+- **Files:** `pitwall/engines/network.py`, `tests/test_network.py`, `reports/network.md`
+- **Done when:** X5 and X6, and the comparison with M2 with its interval.
+- **Parallel subtasks (optional):** none
+
+### Block 10 — Tree search
+- **Goal:** M5, compared with M2 at equal compute time. Same closing criterion as Block 9.
+- **Depends on:** 8
+- **Context:** `specs/state.md`, `specs/engines.md`
+- **Files:** `pitwall/engines/tree.py`, `tests/test_tree.py`, `reports/tree.md`
+- **Done when:** X7, and the comparison with M2 with its interval.
+- **Parallel subtasks (optional):** none
+
+### Block 11 — Pitwall with a past race
+- **Goal:** follow a past race lap by lap and give recommendations. Second use finished.
+- **Depends on:** 8
+- **Context:** `specs/state.md`, `specs/data.md`, `specs/engines.md`, `specs/pitwall.md`
+- **Files:** `pitwall/tracking.py`, `pitwall/io/files.py`, `main.py`, `tests/test_tracking.py`, `reports/pitwall.md`
+- **Done when:** W1 to W4.
+- **Parallel subtasks (optional):** none
+
+### Block 12 — Live pitwall
+- **Goal:** replace the source with a live one. The source is chosen beforehand with `02_Change.md`.
+- **Depends on:** 11
+- **Context:** `specs/state.md`, `specs/pitwall.md`
+- **Files:** `pitwall/io/live.py`, `main.py`, `tests/test_live.py`
+- **Done when:** W5.
+- **Parallel subtasks (optional):** none
+
+Blocks 9 and 10 are independent of each other and can run in parallel.
+
+## 6. Final Smoke Test
+- **Run:** `python main.py race --circuit <circuit> -N 10000` and `python main.py pitwall --race <2026 race> --car <driver>`
+- **Expected:** the first gives a report with probabilities per position that add up to 1. The second goes through every lap with one recommendation per lap, within the time limit. Once Block 12 is done, the second is repeated with the live source.

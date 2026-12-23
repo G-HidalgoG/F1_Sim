@@ -1,0 +1,67 @@
+# State and core interface
+
+Common contract. Every block that uses the core loads it.
+
+## Sizes
+
+- $N$: number of scenarios simulated at once.
+- $C$: number of cars. In 2026 there are 22. The number is never written in the code.
+- $T$: number of laps.
+
+## State at the start of lap t
+
+| Name | Shape | Type | Unit | What it is |
+|---|---|---|---|---|
+| `H` | N, C | float64 | s | Accumulated race time |
+| `c` | N, C | int8 | | Compound: 0 soft, 1 medium, 2 hard |
+| `e` | N, C | int16 | laps | Tyre age |
+| `u` | N, C | int8 | | 1 if two compounds have already been used |
+| `alive` | N, C | int8 | | 1 if still in the race |
+| `z` | N | int8 | | Track: 0 green, 1 VSC, 2 safety car |
+| `z_age` | N | int16 | laps | Laps the track has spent in `z` |
+| `t` | one | int | laps | Lap about to start |
+
+`H` is the only quantity that sets positions. The order comes from sorting `H`; the gap is the difference between two consecutive cars. **They are not stored.** The first car has no gap: it is handled separately, not with a 0.
+
+## Actions
+
+One integer per car: 0 continue; 1, 2, and 3 pit and fit soft, medium, or hard.
+
+The decision is made at the start of lap $t$. If the car pits, the new tyre runs lap $t$ with age 0 and the loss is added to that lap. The set of actions is an extensible list; the core does not assume there are four.
+
+## Functions
+
+```python
+advance_lap(state, actions, parameters, seed, scenarios) -> state
+
+simulate(state, policy, parameters, seed, scenarios,
+         car=None, action=None) -> result
+```
+
+- `simulate` runs from `state.t` to $T$. If `car` and `action` are given, that action is forced on the first lap and `policy` decides afterwards.
+- `result` contains, per scenario and car: final position, final `H`, and whether it finished.
+- A state with N = 1 can be repeated for N scenarios. This is how a simulation starts from the real race.
+- Parameters may vary per scenario. This accounts for them not being known exactly.
+
+## Random numbers
+
+Each number is computed from its key, not drawn from a sequence:
+
+$$\omega=\text{uniform}(\text{seed},\ \text{scenario},\ \text{car},\ \text{lap},\ \text{use})$$
+
+`use` is a fixed integer per type of draw: track, pace, pit stop, retirement, and overtaking. For overtaking, the key also includes the rival.
+
+Consequences the design needs:
+- Two actions simulated with the same seed and scenario live the same race, except for what the action changes.
+- The result does not depend on the number of processes or the order of computation.
+- It is the same on CPU and GPU, because it only uses integers.
+
+Use a counter-based generator, such as Philox. The distribution of $\omega$ does not depend on the action.
+
+## Tests
+
+- **E1.** With the same input, two runs give exactly the same result.
+- **E2.** Simulating to the end gives the same result as stopping at any lap, saving the state, and resuming.
+- **E3.** The results of a scenario do not change when more scenarios are simulated.
+- **E4.** Changing one car's action does not change the random numbers of the others.
+- **E5.** The uniforms pass a test of mean, variance, and correlation between neighbouring keys.
