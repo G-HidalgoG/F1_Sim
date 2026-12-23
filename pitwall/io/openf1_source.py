@@ -3,11 +3,14 @@
 Returns tables with the rows of the public REST API; URLs and JSON stay inside this module.
 """
 
+import time
+
 import pandas as pd
 import requests
 
 _URL = "https://api.openf1.org/v1"
 _TIMEOUT_S = 30
+_PAUSE_S = 0.5  # before each request; it answers 429 to several requests in a row
 
 
 def find_race(year: int, circuit: str) -> int:
@@ -33,9 +36,11 @@ def load_stints(session_key: int) -> pd.DataFrame:
 
 
 def load_gaps(session_key: int) -> pd.DataFrame:
-    """Gaps in seconds during the race; lapped cars come as text such as "+1 LAP"."""
+    """Gaps during the race, as text: seconds, or "+1 LAP" for lapped cars."""
     columns = ["date", "driver_number", "gap_to_leader", "interval"]
-    return _get("intervals", {"session_key": session_key}, columns)
+    gaps = _get("intervals", {"session_key": session_key}, columns)
+    # The API mixes numbers and text, which cannot be stored in one Parquet column.
+    return gaps.astype({"gap_to_leader": "string", "interval": "string"})
 
 
 def load_pit_stops(session_key: int) -> pd.DataFrame:
@@ -51,6 +56,7 @@ def load_race_control(session_key: int) -> pd.DataFrame:
 
 
 def _get(endpoint: str, params: dict, columns: list[str]) -> pd.DataFrame:
+    time.sleep(_PAUSE_S)
     response = requests.get(f"{_URL}/{endpoint}", params=params, timeout=_TIMEOUT_S)
     response.raise_for_status()
     return pd.DataFrame(response.json())[columns]

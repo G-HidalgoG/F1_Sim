@@ -18,7 +18,7 @@ Default decisions, to be confirmed on approval:
 Workflow files allowed by default (do not flag in audits): `AGENTS.md`, `Rules.md`, `01_Discovery.md`, `02_Change.md`, `templates/`, `agents/`, `RUNLOG.md`, `RUNLOG_ARCHIVE.md`, `check.sh`, `.gitignore`, `README.md`, `.claude/skills/`, `specs/`, and `docs/`.
 
 ```text
-main.py                    # entry point: race, calibrate, compare, pitwall
+main.py                    # entry point: data, race, calibrate, compare, pitwall
 pyproject.toml
 configs/                   # parameters per circuit and grid, in YAML, with their origin
 reports/                   # short results in Markdown
@@ -51,6 +51,8 @@ Ignored by git: `data/`, `models/`, and `results/`.
 
 ## 3. Modules & Contracts
 Keep one thin entry point: `main.py`.
+
+`python main.py data --circuit <circuit>` downloads a race if it is not stored, builds its lap table, and prints the D1 and D2 checks. `--refresh` downloads it again. `main.py` holds the name of each circuit in both sources.
 
 Specs, one per area. Open only the ones the block asks for:
 - [State](./specs/state.md) — common contract: state, actions, interface, and randomness. It prevails over the others.
