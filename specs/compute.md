@@ -15,7 +15,9 @@ Scenarios are independent, so the parallelism is over $N$. Within a scenario, on
 
 The core is not written with CuPy array operations: on-track encounters depend on the result of the previous car, so a pass over the cars would be needed anyway. If `numba-cuda` causes problems, the alternative is the same core in CUDA C launched from CuPy with `RawKernel`.
 
-The single-car functions (`car.py`, `track.py`, `rng.py`) are written once, **undecorated**, and each version wraps them: `@njit` on CPU and `@cuda.jit(device=True)` on GPU. The NumPy reference calls them as they are. An `@njit` function cannot be called from the GPU. Block 1 checks this with an example of two functions, one inside the other.
+The single-car functions (`car.py`, `track.py`, `rng.py`) are written once, **decorated with `@njit`**, and called the same way from the NumPy reference, the parallel CPU core, and the GPU kernel. Block 1 checks this with two functions, one inside the other.
+
+Only if that fails, they are written undecorated and each version wraps them: `@njit` on CPU and `@cuda.jit(device=True)` on GPU. Wrapping only the outer function is not enough, because Numba does not accept a plain Python function called inside it. Each version wraps the inner functions first, and then wraps a copy of the outer one whose global names point to them (`types.FunctionType` with the same code and modified globals).
 
 All versions share the contract, parameters, and random numbers. The version is chosen with an argument.
 
@@ -39,7 +41,7 @@ Consequence: **the CPU is probably enough for the normal rollout**. The GPU is j
 
 ## GPU installation
 
-The RTX 5070 uses the Blackwell architecture and needs CUDA 12.8 or later. The GPU support built into Numba is being retired; use the `numba-cuda` package, which is in maintenance: it receives fixes, not new features. Its successor is `numba-cuda-mlir`; switching to it would require `02_Change.md`. Pin versions in the dependency file and check the installation in Block 1.
+The RTX 5070 uses the Blackwell architecture and needs CUDA 12.8 or later. The GPU support built into Numba is being retired; use the `numba-cuda` package, which is in maintenance: it receives fixes, not new features. Its successor is `numba-cuda-mlir`; switching to it would require `02_Change.md`. Pin versions in the dependency file and check the installation in Block 1. NumPy is pinned to 2.4.6 because `numba-cuda` 0.30.4 uses `np.row_stack`, which NumPy 2.5 no longer has.
 
 ## Tests
 

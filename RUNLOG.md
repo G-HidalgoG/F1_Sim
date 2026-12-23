@@ -2,7 +2,8 @@
 
 ## Current State
 <!-- Rewrite on closing each block; keep under ~30 lines. Remove superseded decisions and resolved risks. A block is `done` only after its review passes and the user approves it. -->
-- **Blocks:** 1 to 12: todo.
+- **Blocks:** 1: in progress, its files are not committed yet. 2 to 12: todo.
+- **Spec change (2026-12-23):** OpenF1 replaces FastF1, which now needs an F1TV subscription; Jolpica gives the first lap, missing times, and checks. Single-car functions are decorated with `@njit`.
 - **Active decisions:** none outside `SPEC.md`.
 - **Open risks:** availability of 2026 data and GPU support, both checked in Block 1. `specs/engines.md` is revisited before Block 8 and `specs/pitwall.md` before Block 11.
 

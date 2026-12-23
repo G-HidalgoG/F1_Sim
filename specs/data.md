@@ -4,8 +4,8 @@
 
 | Data | Source |
 |---|---|
-| Lap and sector times, compound, age, pit entry and exit, track status | FastF1 |
-| Gaps between cars during the lap, pit stop time, overtakes | OpenF1 |
+| Lap and sector times, compound, age, pit laps, time in the pit lane, gaps during the lap, overtakes, race control messages | OpenF1 |
+| First lap time, missing lap times, position on each lap, official race time | Jolpica |
 
 Telemetry websites are not scraped unless a specific piece of data is missing from both sources. Before doing so, note which data it is, for which parameter, and whether the site's terms allow it.
 
@@ -13,11 +13,15 @@ Downloaded data is stored on disk. The rest of the code reads only the local cop
 
 ## Lap table
 
-One row per car and lap: race, car, lap, line crossing time, sector times, compound, age, gap to the car ahead, track status, and whether it is a pit entry or pit exit lap.
+One row per car and lap: race, car, lap, lap time and its source, accumulated time `H`, sector times, compound, age, gap to the car ahead, track status, whether it is a pit entry or pit exit lap, and whether it is valid for gaps.
 
-The gap comes from subtracting line crossing times. It is not approximated with lap time differences.
+`H` is the sum of lap times. It is never computed from `date_start`, which is off by up to 0.45 s. The gap is the difference in `H` between cars on the same lap.
 
-**Clean lap**: green track for the whole lap, no pit stop, not the first lap, and more than 2.5 s behind the car ahead. The 2.5 is an assumption and is reviewed when fitting traffic.
+The first lap comes from Jolpica: OpenF1's is 0.24 to 0.48 s too long, by a different amount per car. A time missing in OpenF1 is filled from Jolpica. Both are flagged. If neither has it, that lap and the car's later ones are marked as not valid for gaps.
+
+Track status comes from race control messages. `date_start` is used only to place each message within a lap. A neutralization lasts from its deployment to the track clear message. If in doubt, the lap is not clean.
+
+**Clean lap**: green track for the whole lap, no pit stop, not the first lap, valid for gaps, and more than 2.5 s behind the car ahead. A yellow flag in any sector makes the lap not clean, even without a neutralization. The 2.5 is an assumption and is reviewed when fitting traffic.
 
 ## What is calibrated
 
@@ -29,7 +33,7 @@ The gap comes from subtracting line crossing times. It is not approximated with 
 | Noise per lap | Residuals of the fit |
 | Traffic | Laps with a small gap, compared with clean pace |
 | Overtaking | Pairs of nearby cars, with gap and pace difference |
-| Pit loss | Pit stops, separated by track status |
+| Pit loss | Lap times of the pit laps and time in the pit lane, separated by track status. Not the stationary time, which is often missing. Stops where a penalty is served are excluded |
 | Neutralizations and retirements | Several seasons |
 
 The single-car fit is a joint regression. Fuel and degradation cannot be separated within a single stint, because both advance with the lap. They are separated by comparing cars with different tyre ages on the same lap.
@@ -44,7 +48,7 @@ DRS no longer exists and there is Overtake Mode. Data from 2025 and earlier is n
 
 ## Tests
 
-- **D1.** Each car's laps add up to its race time.
-- **D2.** The order given by the line crossing times matches the published positions on each lap. Differences are listed.
-- **D3.** No lap with a neutralization, even a partial one, is marked as clean.
+- **D1.** For cars with an official race time, the laps add up to it within 0.002 s. Penalties added after the race are subtracted first and listed. The other cars (lapped without a time, and retirements) are listed as not checked; D2 covers their order.
+- **D2.** The order given by `H` matches Jolpica's positions on each lap. Differences are listed.
+- **D3.** No lap with a neutralization, even a partial one, or with a yellow flag in any sector, is marked as clean.
 - **D4.** If data is generated with known parameters, the fit recovers them within its error.

@@ -55,7 +55,7 @@ Fix:
 - Negative slopes were discarded, which shifts the median upwards.
 - The tyre window was estimated from stint length, which depends on strategy.
 - The green track filter accepted laps with a partial yellow flag.
-- Overtaking was fitted with lap time differences, without the real gap. FastF1 gives the crossing time at the line and at each sector, and the gap comes from there.
+- Overtaking was fitted with lap time differences, without the real gap. The gap comes from the accumulated lap times.
 
 Tests:
 - Recover known parameters from data simulated with them.

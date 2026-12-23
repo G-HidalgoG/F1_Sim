@@ -11,7 +11,7 @@ Supporting material for writing and reviewing `specs/`. Not normative.
 | Rollout | Bertsekas, *A Course in Reinforcement Learning*, https://web.mit.edu/dimitrib/www/RLCOURSECOMPLETE.pdf | Improvement of the base policy and differences with the same randomness | Sections 2.7.3 and 2.7.4 |
 | Common scenarios | Glasserman and Yao (1992) | One number per use; when it can fail | Summary by sections |
 | Two-stage selection | Clark and Yang (1986) | Number of scenarios and guarantee | Own derivation in the notes |
-| Data | https://docs.fastf1.dev and https://openf1.org/docs | Available fields and limits | Cited pages |
+| Data | https://openf1.org/docs and https://api.jolpi.ca/ergast/f1 | Available fields and limits | Cited pages |
 | GPU | https://docs.cupy.dev and https://nvidia.github.io/numba-cuda | CUDA versions | Installation pages |
 
 The notes `apuntes_rollout_v2.pdf` (in Spanish) develop the theory behind `specs/policies.md` and engines M1 and M2. They can be kept outside the repository.

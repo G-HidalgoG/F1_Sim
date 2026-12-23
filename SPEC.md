@@ -40,8 +40,8 @@ pitwall/
     tree.py                # M5
     compare.py             # comparison between engines
   io/
-    fastf1_source.py       # FastF1 adapter
-    openf1_source.py       # OpenF1 adapter
+    openf1_source.py       # OpenF1 adapter, main source
+    jolpica_source.py      # Jolpica adapter: checks and missing times
     live.py                # live adapter
     files.py               # YAML, local tables, and reports
 tests/                     # test_<module>.py, and test_environment.py
@@ -76,11 +76,11 @@ Specs, one per area. Open only the ones the block asks for:
 | `pitwall/tracking.py` | logic | state and new data | state |
 | `pitwall/io/*` | I/O | network or disk | tables and files |
 
-`car.py`, `track.py`, and `rng.py` are single-car functions, written once without decorators and wrapped by each version of the core.
+`car.py`, `track.py`, and `rng.py` are single-car functions, written once, decorated with `@njit`, and called the same way by every version of the core. The fallback, if Block 1 shows that this fails, is in `specs/compute.md`.
 
 ## 4. Dependencies & Adapters
-- **Approved libraries (closed list):** `numpy`, `scipy`, `numba` — computation; `pandas`, `pyarrow` — local tables; `pyyaml` — parameters; `matplotlib` — plots; `pytest`, `ruff` — checks. Optional group `gpu`: `numba-cuda`, `cupy`. Optional group `network`: `torch`.
-- **External APIs/SDKs:** FastF1 (`fastf1`) — `io/fastf1_source.py`; OpenF1 (`requests`) — `io/openf1_source.py`; live source, to be decided — `io/live.py`.
+- **Approved libraries (closed list):** `numpy` (pinned to 2.4.6: `numba-cuda` 0.30.4 uses `np.row_stack`, missing in NumPy 2.5), `scipy`, `numba` — computation; `pandas`, `pyarrow` — local tables; `pyyaml` — parameters; `matplotlib` — plots; `pytest`, `ruff` — checks. Optional group `gpu`: `numba-cuda`, `cupy`. Optional group `network`: `torch`.
+- **External APIs/SDKs:** OpenF1 (`requests`), main source — `io/openf1_source.py`; Jolpica (`requests`), checks and missing times — `io/jolpica_source.py`; live source, to be decided — `io/live.py`.
 
 ## 5. Blocks
 Build one block at a time, in order, unless the user asks to run independent blocks in parallel. The codes (E1, D1...) are the tests described in each `specs/` file.
@@ -89,8 +89,8 @@ Build one block at a time, in order, unless the user asks to run independent blo
 - **Goal:** confirm what the spec takes for granted before building on it.
 - **Depends on:** none
 - **Context:** `specs/data.md`, `specs/compute.md`
-- **Files:** `pyproject.toml`, `pitwall/__init__.py`, `pitwall/io/__init__.py`, `pitwall/io/fastf1_source.py`, `pitwall/io/openf1_source.py`, `tests/test_environment.py`, `reports/environment.md`
-- **Done when:** the report says, with evidence, whether: FastF1 gives laps, sectors, line crossing time, compound, age, and track status for a 2026 race; OpenF1 gives gaps and pit stops for the same race; an undecorated function runs in parallel wrapped with `@njit`, and on the GPU wrapped with `numba-cuda`, and gives the same integers; CuPy works. A GPU failure is noted and does not block.
+- **Files:** `pyproject.toml`, `pitwall/__init__.py`, `pitwall/io/__init__.py`, `pitwall/io/openf1_source.py`, `pitwall/io/jolpica_source.py`, `tests/test_environment.py`, `reports/environment.md`
+- **Done when:** the report says, with evidence, whether: OpenF1 gives laps, sectors, compound, age, gaps, pit stops, and race control messages for the 2026 Hungarian race; how many laps Jolpica has for it, whether they match OpenF1, and whether it covers the missing times; an `@njit` function that calls another one gives the same integers called from Python, in parallel on the CPU, and from a `numba-cuda` kernel, or else the fallback in `specs/compute.md` does; CuPy works. A GPU failure is noted and does not block.
 - **Parallel subtasks (optional):** none
 
 ### Block 2 — Contract and minimal core
@@ -105,7 +105,7 @@ Build one block at a time, in order, unless the user asks to run independent blo
 - **Goal:** download, clean, and store the chosen races.
 - **Depends on:** 1
 - **Context:** `specs/data.md`, `pitwall/io/`
-- **Files:** `pitwall/io/fastf1_source.py`, `pitwall/io/openf1_source.py`, `pitwall/io/files.py`, `pitwall/calibration.py`, `main.py`, `tests/test_data.py`
+- **Files:** `pitwall/io/openf1_source.py`, `pitwall/io/jolpica_source.py`, `pitwall/io/files.py`, `pitwall/calibration.py`, `main.py`, `tests/test_data.py`
 - **Done when:** D1 to D3.
 - **Parallel subtasks (optional):** none
 

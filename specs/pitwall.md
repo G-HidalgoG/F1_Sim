@@ -15,7 +15,7 @@ The data source is an interchangeable part: a file of a past race or a live conn
 
 ## From data to state
 
-- `H` comes from the line crossing time.
+- `H` is the sum of lap times, as in `specs/data.md`. Live, Jolpica's first lap is not available yet; its error is corrected with the gap data. Review before Block 11.
 - Between two crossings, gaps are corrected with the latest sector or gap data.
 - The decision is needed **before the pit entry**, not at the line. If it is made mid-lap, estimate how the line will be crossed and start from there.
 - If data is missing for a car, its last estimate is kept and flagged.
@@ -50,4 +50,4 @@ We cannot know what would have happened with another decision, so agreeing or no
 
 ## To be decided before Block 12
 
-Live source. FastF1 can record a session but not use it as it happens. OpenF1 provides live data with a paid subscription. Before choosing, measure the delay and review the terms of use.
+Live source. OpenF1 provides live data with a paid subscription. Before choosing, measure the delay and review the terms of use.
