@@ -42,6 +42,9 @@ simulate(state, policy, parameters, seed, scenarios,
 - `result` contains, per scenario and car: final position, final `H`, and whether it finished.
 - A state with N = 1 can be repeated for N scenarios. This is how a simulation starts from the real race.
 - Parameters may vary per scenario. This accounts for them not being known exactly.
+- `scenarios` is an array with the N scenario numbers. `policy(state)` returns the actions, with shape (N, C). If the starting state has one scenario, it is repeated for all of them before the policy sees it.
+- Laps go from 1 to $T$. When the race ends, `state.t` is $T+1$.
+- Final positions: cars still in the race first, by `H` from lowest to highest; then retired cars, from highest to lowest `H`. Equal times are ordered by car index.
 
 ## Random numbers
 
