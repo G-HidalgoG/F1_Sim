@@ -408,7 +408,8 @@ def follow_race(race, raw, config, car, args):
     """One recommendation per lap, from the real state of the race on that lap."""
     laps, cars = int(raw["results"]["laps"].max()), list(config["lap_time"]["base"]["cars"])
     table = files.load_lap_table(race)  # the whole race: only for what the team did
-    moments = tracking.decision_moments(raw, args.car)
+    # The source may have an empty lap after the last one of the race: there is nothing to decide there.
+    moments = tracking.decision_moments(raw, args.car).loc[:laps]
     mean = policies.mean_parameters(config, laps)
     tables = rollout.believed_tables(config, laps)
     seed = compare.seed_of_engine(args.seed, 0)

@@ -222,6 +222,40 @@ def test_w1_the_command_gives_the_engine_only_what_is_known(race, number, tmp_pa
     assert "more scenarios than it could use: 7 of 14" in capsys.readouterr().out
 
 
+def test_an_empty_lap_after_the_end_of_the_race_is_not_decided(hungary, tmp_path, monkeypatch, capsys):
+    """The source may have a lap after the last one, with a start and nothing else, as for the winner in
+    Spa. `follow_race` with a false engine that, like M2, starts by asking for the plan of the base."""
+    main, number = load_main(), 1
+    laps = hungary.raw["laps"]
+    last = laps[(laps["driver_number"] == number) & (laps["lap_number"] == hungary.laps)]
+    end = dates(last["date_start"]) + pd.to_timedelta(last["lap_duration"], unit="s")
+    empty = last.assign(lap_number=hungary.laps + 1, date_start=end.iloc[0].isoformat())
+    empty[["lap_duration", *SECTORS]] = np.nan
+    raw = hungary.raw | {"laps": pd.concat([laps, empty], ignore_index=True)}
+    table, asked = calibration.build_lap_table(hungary.race, raw), []
+    assert table[table["car"] == number]["lap"].max() == hungary.laps + 1
+
+    def advise(state, car, model, time_limit, seed):
+        base = int(model(seed, np.arange(1))[1](state)[0, car])
+        asked.append(state.t)
+        answer = told(base, [3, 2, 1, 0], [0, 0.1, 0.1, 0.1], base)
+        return tracking.Advice(answer, answer)
+
+    found = pd.DataFrame({"low": 1, "high": 22, "said": 1.0}, range(len(hungary.cars)))
+    monkeypatch.setattr(tracking, "advise", advise)
+    monkeypatch.setattr(tracking, "predict", lambda *_: found)
+    monkeypatch.setattr(rollout, "MOST", 0)  # draws no scenarios for M2, which does not run here
+    monkeypatch.setattr(files, "load_lap_table", lambda race: table)
+    monkeypatch.setattr(files, "DECISIONS_DIR", tmp_path / "results" / "pitwall")
+    pace = pd.DataFrame({"gap_s": 1.0, "error": 0.5}, hungary.cars)
+    config = calibration.with_other_pace(hungary.config, pace)
+    args = argparse.Namespace(race="hungaroring", car=number, seed=0, time=5.0)
+    main.follow_race(hungary.race, raw, config, hungary.cars.index(number), args)
+    assert asked[1:] == list(range(2, hungary.laps + 1))  # the first one is only to compile
+    saved = files.load_decisions(f"{hungary.race}_car{number}_seed0")["decisions"]
+    assert [decision["lap"] for decision in saved] == asked[1:]
+
+
 def test_w1_nothing_known_is_from_after_the_moment(followed):
     moment = tracking.decision_moments(followed.raw, 1)[30]
     known = tracking.known_at(followed.raw, moment)
