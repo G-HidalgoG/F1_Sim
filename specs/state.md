@@ -51,7 +51,7 @@ simulate(state, policy, parameters, seed, scenarios,
 - `scenarios` is an array with the N scenario numbers. `policy(state)` returns the actions, with shape (N, C). If the starting state has one scenario, it is repeated for all of them before the policy sees it.
 - Laps go from 1 to $T$. When the race ends, `state.t` is $T+1$.
 - Final positions: cars still in the race first, by `H` from lowest to highest; then retired cars, from highest to lowest `H`. Equal times are ordered by car index.
-- The compiled core has the same `simulate`, and its `policy` must be an `ActionTable` (`core_numba.py`): an array `actions[plan, lap, compound, age, u, z]` with the action of each state, and an optional `plan`, (N, C), that says which plan each car follows in each scenario. The last age of the table holds for the older ones. An `ActionTable` is also a `policy(state)`, so the reference accepts the same object.
+- The compiled core has the same `simulate`, and its `policy` must be an `ActionTable` (`core_numba.py`): an array `actions[plan, lap, compound, age, u, z, z_age]` with the action of each state, and an optional `plan`, (N, C), that says which plan each car follows in each scenario. The last age and the last `z_age` of the table hold for the older ones. An `ActionTable` is also a `policy(state)`, so the reference accepts the same object.
 - `core_numba.simulate` accepts an optional `stops`, an int8 array of zeros, (N, C, T + 1), where it marks the lap of each stop. The compiled core has no `advance_lap`: to look at a race lap by lap, use the reference.
 
 ## Random numbers

@@ -3,10 +3,14 @@
 ## Interface
 
 ```python
-decide(state, car, parameters, time_limit, seed) -> recommendation
+decide(state, car, model, time_limit, seed) -> recommendation
 ```
 
-`recommendation` holds the action, the estimated advantage over the base policy, its error, the value of each action, and the time used. Every engine returns the same, so they are swapped with an argument.
+`model(seed, scenarios)` returns the parameters and the policy of all the cars: what the engine believes. The parameters of its scenarios are drawn once, before the race, and used again on every lap; that time does not count as decision time.
+
+`recommendation` holds the action, the estimated advantage over the base policy, its error, the value of each action, the time used, and whether, on a green track, the action followed by the base takes our car past `oldest_tyre`. The error is only that of the simulation: it says nothing about the errors of the calibration. Every engine returns the same, so they are swapped with an argument.
+
+An action after which the two-compound rule can no longer be met is not considered.
 
 ## Objective
 
@@ -20,9 +24,9 @@ The second term prevents every decision from being equal outside the points. Pro
 
 | Engine | Idea | Block |
 |---|---|---|
-| M0 | Follow the base policy. It is the reference | 8 |
-| M1 | Rollout: simulate each action with the same scenarios and choose the one with the highest mean | 8 |
-| M2 | M1 with two-stage selection, not departing from the base unless the advantage exceeds the noise | 8 |
+| M0 | Follow the base policy. It is the reference | 14 |
+| M1 | Rollout: simulate each action with the same scenarios and choose the one with the highest mean | 14 |
+| M2 | M1 with two-stage selection, not departing from the base unless the advantage exceeds the noise | 14 |
 | M3 | M2 simulating only a few laps; a network estimates the rest | 9 |
 | M4 | M2 using as base a network trained to imitate M2 | 9 |
 | M5 | Tree search, looking at several consecutive decisions | 10 |
@@ -35,7 +39,9 @@ For each action $a$, simulate from the current state with $a$ forced and the bas
 2. $S^2$, the variance of the difference, is computed for each pair of actions.
 3. $h$ is the $1-\alpha/(|A|-1)$ quantile of Student's $t$ with $n-1$ degrees of freedom.
 4. Simulate up to $N=\max(n,\ h^2S^2/\delta^2)$ blocks, with the largest $S^2$, and choose the action with the highest mean.
-5. Execute it only if its advantage over the base exceeds $h\,S/\sqrt{N}$, with the $S$ of that pair. Otherwise, execute the base.
+5. Execute it only if its advantage over the base exceeds both $\delta$ and $h\,S/\sqrt{N}$, with the $S$ of that pair. Otherwise, execute the base. More scenarios do not reduce the errors of the model, so an advantage smaller than $\delta$ is never followed.
+
+Values, all assumptions: $\delta=0.1$, one position outside the points; $\alpha=0.05$; $n=20$ blocks of 100 scenarios.
 
 $G$ takes few values, so the selection works with means of blocks of scenarios.
 
@@ -62,13 +68,16 @@ The search is over sequences of actions, not over states, because the next state
 
 ## How they are compared
 
-1. A fixed collection of starting states, taken from simulated and real races.
+1. A fixed collection of starting states, taken from simulated races; real ones are added in Block 11.
 2. From each one, the engine plays the race to the end, deciding on every lap. Rivals and randomness are the same for all engines.
 3. Same compute time per decision.
 4. Report the mean of $G$ minus that of M0, with its interval, and the time per decision.
-5. Repeat with the simulator that acts as reality changed on purpose: degradation, overtaking, or rivals different from what the engine believes. An engine that only wins when its model is perfect is no use on the pitwall.
+5. Repeat M2 against M0 with two other realities, while the engine keeps believing the calibrated model. An engine that only wins when its model is perfect is no use on the pitwall.
+   - **Easy traffic:** no traffic loss, and the midpoint of overtaking 2 errors lower. If the advantage disappears here, it is reported as depending on the traffic model, which is known to hold cars too close together.
+   - **Wider errors:** noise and errors of the parameters 1.28 times larger, which is what turns a normal interval that covers 80% into one that covers 90%.
+6. The number of races and the time per decision are set with a trial that is not part of the result, before seeing any comparison.
 
-The seed of the race that acts as reality and the one the engine uses to simulate are different. If they match, the engine sees the future.
+The seed of the race that acts as reality and the one the engine uses to simulate are different. If they match, the engine sees the future. Reality draws its own parameters and the plans of the rivals with its seed, and the engine does not know them.
 
 ## Tests
 
@@ -79,3 +88,4 @@ The seed of the race that acts as reality and the one the engine uses to simulat
 - **X5.** The network predicts better than the frequencies by position and lap, on races it has not seen.
 - **X6.** Report of the difference between $Q$ of M3 and M2, by race phase.
 - **X7.** In a small case with a known solution, where two coordinated decisions are needed, M5 finds it.
+- **X8.** Report of how much the choice depends on the calibration: in 20 starting states, M2 decides again with each of 20 single draws of the parameters. It gives how often that changes whether to stop, and how often only the compound.

@@ -78,7 +78,7 @@ Specs, one per area. Open only the ones the block asks for:
 | `pitwall/calibration.py` | logic | lap table | parameters with their error |
 | `pitwall/monte_carlo.py` | logic | state, parameters, N | counts |
 | `pitwall/policies.py` | logic | parameters | action table |
-| `pitwall/engines/*` | logic | state, car, parameters, time, seed | recommendation |
+| `pitwall/engines/*` | logic | state, car, model, time, seed | recommendation |
 | `pitwall/tracking.py` | logic | state and new data | state |
 | `pitwall/io/*` | I/O | network or disk | tables and files |
 
@@ -89,7 +89,7 @@ Specs, one per area. Open only the ones the block asks for:
 - **External APIs/SDKs:** OpenF1 (`requests`), main source — `io/openf1_source.py`; Jolpica (`requests`), checks and missing times — `io/jolpica_source.py`; live source, to be decided — `io/live.py`.
 
 ## 5. Blocks
-Build one block at a time, in the order they are listed (Block 13 goes between 5 and 6), unless the user asks to run independent blocks in parallel. The codes (E1, D1...) are the tests described in each `specs/` file.
+Build one block at a time, in the order they are listed (Block 13 goes between 5 and 6, and Block 14 between 8 and 9), unless the user asks to run independent blocks in parallel. The codes (E1, D1...) are the tests described in each `specs/` file.
 
 ### Block 1 — Validate libraries and data
 - **Goal:** confirm what the spec takes for granted before building on it.
@@ -155,17 +155,25 @@ Build one block at a time, in the order they are listed (Block 13 goes between 5
 - **Done when:** N4 and a table of times against Numba for several N.
 - **Parallel subtasks (optional):** none
 
-### Block 8 — Base policy and rollout
-- **Goal:** single-car table, engines M0, M1, and M2, and comparison between engines.
+### Block 8 — Base policy and rivals
+- **Goal:** single-car table, and the policy of the rivals in full races.
 - **Depends on:** 6
+- **Context:** `specs/state.md`, `specs/policies.md`, `specs/monte_carlo.md`, and the "Tests" section of `specs/race.md`
+- **Files:** `pitwall/policies.py`, `pitwall/core_numba.py`, `pitwall/monte_carlo.py`, `main.py`, `tests/test_policies.py`, `tests/test_numba.py`, `tests/test_monte_carlo.py`, `tests/test_race.py`, `reports/race.md`, `reports/validation.md`, `reports/timings.md`
+- **Done when:** P1 to P5; N1, N2, M1, and M2 still pass with the new table; and R6 and M3 are repeated with this policy instead of the provisional one, without changing their margins or adjusting anything afterwards.
+- **Parallel subtasks (optional):** none
+
+### Block 14 — Rollout engines
+- **Goal:** engines M0, M1, and M2, and comparison between engines. A well-measured negative result also closes it.
+- **Depends on:** 8, and the decision of the user on the one-lap delay of the neutralizations, with the result of P5. To be built before Block 9.
 - **Context:** `specs/state.md`, `specs/policies.md`, `specs/engines.md`
-- **Files:** `pitwall/policies.py`, `pitwall/engines/__init__.py`, `pitwall/engines/rollout.py`, `pitwall/engines/compare.py`, `main.py`, `tests/test_policies.py`, `tests/test_rollout.py`, `tests/test_compare.py`, `reports/engines.md`
-- **Done when:** P1 to P3 and X1 to X4, and M3 repeated with the base policy instead of the provisional strategy.
+- **Files:** `pitwall/engines/__init__.py`, `pitwall/engines/rollout.py`, `pitwall/engines/compare.py`, `main.py`, `tests/test_rollout.py`, `tests/test_compare.py`, `reports/engines.md`
+- **Done when:** X1 to X4, X8, and the comparison of M0, M1, and M2 in Hungary and Spielberg, with its intervals and the two other realities.
 - **Parallel subtasks (optional):** none
 
 ### Block 9 — Neural network engines
 - **Goal:** M3 and M4, compared with M2 at equal compute time. Experiment: a well-measured negative result also closes it.
-- **Depends on:** 8
+- **Depends on:** 14
 - **Context:** `specs/state.md`, `specs/compute.md`, `specs/engines.md`
 - **Files:** `pitwall/engines/network.py`, `tests/test_network.py`, `reports/network.md`
 - **Done when:** X5 and X6, and the comparison with M2 with its interval.
@@ -173,7 +181,7 @@ Build one block at a time, in the order they are listed (Block 13 goes between 5
 
 ### Block 10 — Tree search
 - **Goal:** M5, compared with M2 at equal compute time. Same closing criterion as Block 9.
-- **Depends on:** 8
+- **Depends on:** 14
 - **Context:** `specs/state.md`, `specs/engines.md`
 - **Files:** `pitwall/engines/tree.py`, `tests/test_tree.py`, `reports/tree.md`
 - **Done when:** X7, and the comparison with M2 with its interval.
@@ -181,7 +189,7 @@ Build one block at a time, in the order they are listed (Block 13 goes between 5
 
 ### Block 11 — Pitwall with a past race
 - **Goal:** follow a past race lap by lap and give recommendations. Second use finished.
-- **Depends on:** 8
+- **Depends on:** 14
 - **Context:** `specs/state.md`, `specs/data.md`, `specs/engines.md`, `specs/pitwall.md`
 - **Files:** `pitwall/tracking.py`, `pitwall/io/files.py`, `main.py`, `tests/test_tracking.py`, `reports/pitwall.md`
 - **Done when:** W1 to W4.
