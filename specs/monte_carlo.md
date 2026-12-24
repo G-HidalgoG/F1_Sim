@@ -6,7 +6,7 @@ Simulates $N$ races from the start, or from any state, and summarizes the result
 
 ## Race start
 
-Lap 1 is modelled separately, and the core starts on lap 2. Each car gets its place on the grid plus a normal variation; the order of the result is its position after the lap, and each position has a gap to the leader. The deviation is the one that gives the real mean change of position on the first lap, the gaps are the median of the stored 2026 races, and the time of the leader is a ratio to the green lap. They are fitted when the command runs, not stored in `configs/`. A car can retire on lap 1 with the usual probability. Cars that start from the pit lane go last.
+Lap 1 is modelled separately, and the core starts on lap 2. Each car gets its place on the grid plus a normal variation; the order of the result is its position after the lap, and each position has a gap to the leader. The deviation is the one that gives the real mean change of position on the first lap, the gaps are the median of the stored 2026 races, and the time of the leader is a ratio to the green lap. They are fitted when the command runs, not stored in `configs/`. A car can retire on lap 1 with the usual probability. Cars that start from the pit lane go last. Lap 1 is green, and the status of lap 2 is drawn with the usual probabilities.
 
 Each car starts on the compound and tyre age it really had, which are known before the start, like the grid. From there, all follow the policy of the rivals (`specs/policies.md`).
 

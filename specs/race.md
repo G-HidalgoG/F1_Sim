@@ -2,15 +2,15 @@
 
 ## Order of computation within a lap
 
-1. The track status is updated.
-2. The actions are applied: compound, age, and two-compound flag.
-3. Each car gets its lap time: the one in `specs/car.md`, plus traffic and, if it pits, the pit loss.
-4. Compute when each car would reach the line: $A_i=H_i+\tau_i$.
-5. On-track encounters are resolved and $A_i$ is corrected.
-6. Retirements are drawn.
-7. $H_i\leftarrow A_i$ and the age increases by 1.
+1. The actions are applied: compound, age, and two-compound flag.
+2. Each car gets its lap time: the one in `specs/car.md`, plus traffic and, if it pits, the pit loss.
+3. Compute when each car would reach the line: $A_i=H_i+\tau_i$.
+4. On-track encounters are resolved and $A_i$ is corrected.
+5. Retirements are drawn.
+6. $H_i\leftarrow A_i$ and the age increases by 1.
+7. The track status of the next lap is drawn.
 
-`H` is not changed anywhere else. The pit stop enters in step 3, which is why it costs positions without writing any further rule.
+`H` is not changed anywhere else. The pit stop enters in step 2, which is why it costs positions without writing any further rule.
 
 ## Traffic
 

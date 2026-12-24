@@ -56,7 +56,7 @@ Keep one thin entry point: `main.py`.
 
 `python main.py calibrate --circuit <circuit>` fits the parameters of a stored race, those of a single car and those of a race with rivals, and writes them in `configs/`, with their unit, origin, error, and correlations. If the check of the rates per circuit favours them, it also writes the multipliers of the circuit. It also needs the seasons and the nine reference races listed in `main.py`: seven with a safety car, plus Hungary and Spielberg. These files are not edited by hand.
 
-`python main.py race --circuit <circuit>` simulates `-N` races from the real grid with the file of the circuit and prints, per car, the probability of each position, the means with their error, and the stops. The cars without clean laps in that race are not in the file and do not race. `--scenario <number>` prints every lap of one race instead, and `--validate` compares with the real result, with the pace of the cars from the other stored races (`specs/monte_carlo.md`). `--stops` compares the stops with those of the real race (P4) and measures what it costs to know a neutralization one lap late (P5), with `-N` races (`specs/policies.md`). `--seed` changes the random numbers. It needs the stored races and the seasons.
+`python main.py race --circuit <circuit>` simulates `-N` races from the real grid with the file of the circuit and prints, per car, the probability of each position, the means with their error, and the stops. The cars without clean laps in that race are not in the file and do not race. `--scenario <number>` prints every lap of one race instead, and `--validate` compares with the real result, with the pace of the cars from the other stored races (`specs/monte_carlo.md`). `--stops` compares the stops with those of the real race (P4), with 200 races (`specs/policies.md`). `--seed` changes the random numbers. It needs the stored races and the seasons.
 
 Specs, one per area. Open only the ones the block asks for:
 - [State](./specs/state.md) — common contract: state, actions, interface, and randomness. It prevails over the others.
@@ -89,7 +89,7 @@ Specs, one per area. Open only the ones the block asks for:
 - **External APIs/SDKs:** OpenF1 (`requests`), main source — `io/openf1_source.py`; Jolpica (`requests`), checks and missing times — `io/jolpica_source.py`; live source, to be decided — `io/live.py`.
 
 ## 5. Blocks
-Build one block at a time, in the order they are listed (Block 13 goes between 5 and 6, and Block 14 between 8 and 9), unless the user asks to run independent blocks in parallel. The codes (E1, D1...) are the tests described in each `specs/` file.
+Build one block at a time, in the order they are listed (Block 13 goes between 5 and 6, and Blocks 15 and 14, in that order, between 8 and 9), unless the user asks to run independent blocks in parallel. The codes (E1, D1...) are the tests described in each `specs/` file.
 
 ### Block 1 — Validate libraries and data
 - **Goal:** confirm what the spec takes for granted before building on it.
@@ -163,9 +163,17 @@ Build one block at a time, in the order they are listed (Block 13 goes between 5
 - **Done when:** P1 to P5; N1, N2, M1, and M2 still pass with the new table; and R6 and M3 are repeated with this policy instead of the provisional one, without changing their margins or adjusting anything afterwards.
 - **Parallel subtasks (optional):** none
 
+### Block 15 — Track status known before deciding
+- **Goal:** the policies know the status of the lap about to run, in both cores and in the table.
+- **Depends on:** 8. To be built before Block 14.
+- **Context:** `specs/state.md`, `specs/policies.md`, `specs/race.md`, `specs/monte_carlo.md`
+- **Files:** `pitwall/state.py`, `pitwall/core.py`, `pitwall/core_numba.py`, `pitwall/policies.py`, `pitwall/monte_carlo.py`, `main.py`, `tests/test_core.py`, `tests/test_race.py`, `tests/test_numba.py`, `tests/test_policies.py`, `tests/test_monte_carlo.py`, `reports/race.md`, `reports/validation.md`, `reports/timings.md`
+- **Done when:** E6 passes; E1 to E4, N1, N2, R1 to R7, R9, P1 to P3, M1, and M2 still pass; the two checks against the code of Block 8 hold; and P4, R6, M3, and the times are repeated, without changing their margins or adjusting anything afterwards.
+- **Parallel subtasks (optional):** none
+
 ### Block 14 — Rollout engines
 - **Goal:** engines M0, M1, and M2, and comparison between engines. A well-measured negative result also closes it.
-- **Depends on:** 8, and the decision of the user on the one-lap delay of the neutralizations, with the result of P5. To be built before Block 9.
+- **Depends on:** 15. To be built before Block 9.
 - **Context:** `specs/state.md`, `specs/policies.md`, `specs/engines.md`
 - **Files:** `pitwall/engines/__init__.py`, `pitwall/engines/rollout.py`, `pitwall/engines/compare.py`, `main.py`, `tests/test_rollout.py`, `tests/test_compare.py`, `reports/engines.md`
 - **Done when:** X1 to X4, X8, and the comparison of M0, M1, and M2 in Hungary and Spielberg, with its intervals and the two other realities.

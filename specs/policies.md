@@ -6,9 +6,9 @@ A policy receives the state and returns one action per car. It is queried on eve
 
 Computed before the race, with backward recursion:
 
-$$V_t(s)=\max_a\sum_{z'}P(z'\mid z,z_{age})\Big\{-\text{mean time}(s,a,z')+V_{t+1}(s')\Big\}$$
+$$V_t(s)=\max_a\Big\{-\text{mean time}(s,a,z)+\sum_{z'}P(z'\mid z,z_{age})\,V_{t+1}(s')\Big\}$$
 
-with $s=(c,e,u,z,z_{age})$. $z$ is the status of the previous lap, the only one known when deciding, and $z'$ that of the lap about to run, which sets its time and the pit loss. The final reward is 0 if two compounds have been used and a very large penalty otherwise.
+with $s=(c,e,u,z,z_{age})$. $z$ is the status of the lap about to run, already known, which sets its time and the pit loss, and $z'$ that of the next one. Its probability depends on the laps spent in $z$, this one included. The final reward is 0 if two compounds have been used and a very large penalty otherwise.
 
 - It uses the lap time function in `specs/car.md` and the probabilities of `z` in `specs/race.md`.
 - It uses the values of `configs/`, without drawing them.
@@ -16,7 +16,7 @@ with $s=(c,e,u,z,z_{age})$. $z$ is the status of the previous lap, the only one 
 - It is stored as an array of actions. Querying it means reading one cell, and it works the same on CPU and GPU.
 - One table per car is not needed: the base pace adds equally to every action and does not change the decision.
 
-**Known limit.** A real team sees a neutralization during the lap before; here it is known one lap late. The table, the rivals, and the engines react too little to a VSC, which lasts one more lap only 27% of the time. A safety car always lasts a second lap, so it matters less there. Block 8 measures what the delay costs (P5), and the user decides before Block 14 whether to fix it.
+**Known limit.** The status of a lap is the one at the line, and every car can use it. A car that has already passed the pit entry when a neutralization is announced could not really stop on that lap, but here it can, so in those cases the cars react slightly too well. How often it happens is not measured.
 
 **Known limit.** The table is computed for a car alone, so it does not know that the gaps close behind a safety car. There it may stop one lap too late: a car that stops earlier recovers its loss while the gaps close. In P5, knowing about the safety car one lap earlier makes the result of the table worse, by 0.28 s per race in both circuits.
 
@@ -42,4 +42,4 @@ Our car always follows the table with the mean parameters.
 - **P2.** With randomness, with the values of `configs/`, one car, and no retirements, the mean of the simulations that follow the table matches $V_1$ within the error.
 - **P3.** The table always satisfies the two-compound rule.
 - **P4.** Report of the shared stops, with the option chosen, and of the share of stops under a neutralization, real and simulated.
-- **P5.** Report of what it costs to react one lap late, separately for the safety car and the VSC: seconds and final positions, per race and per race that has one, with their errors, in Hungary and Spielberg. The same car runs the same scenarios twice, with and without knowing the status of the lap about to run; the rivals never know it. Knowing it, the table chooses the action after seeing $z'$. The status does not depend on the actions, so it can be computed beforehand from its key and the core does not change. This is only for the measurement: no policy or engine uses it.
+- **P5.** Done in Block 8, before the status was known in time: what it cost to react one lap late (`reports/race.md`). It is not repeated, and its code is gone.

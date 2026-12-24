@@ -18,8 +18,8 @@ Common contract. Every block that uses the core loads it.
 | `u` | N, C | int8 | | 1 if two compounds have already been used |
 | `r` | N, C | float64 | s | Current noise of the car's lap time, 0 by default at the start |
 | `alive` | N, C | int8 | | 1 if still in the race |
-| `z` | N | int8 | | Track: 0 green, 1 VSC, 2 safety car |
-| `z_age` | N | int16 | laps | Laps the track has spent in `z` |
+| `z` | N | int8 | | Track on lap `t`: 0 green, 1 VSC, 2 safety car |
+| `z_age` | N | int16 | laps | Laps the track had already spent in `z` before lap `t` |
 | `t` | one | int | laps | Lap about to start |
 
 `H` is the only quantity that sets positions. The order comes from sorting `H`; the gap is the difference between two consecutive cars. **They are not stored.** The first car has no gap: it is handled separately, not with a 0.
@@ -32,7 +32,7 @@ One integer per car: 0 continue; 1, 2, and 3 pit and fit soft, medium, or hard.
 
 The decision is made at the start of lap $t$. If the car pits, the new tyre runs lap $t$ with age 0 and the loss is added to that lap. The set of actions is an extensible list; the core does not assume there are four.
 
-The track status of lap $t$ is drawn after the actions are decided, so a policy only knows that of the previous lap.
+The track status of lap $t$ is drawn at the end of lap $t-1$, so it is part of the state and every policy knows it. That of lap $t+1$ is not known. All the cars decide at the same time, from the same state: none sees what another one is about to do. A state taken from a real race holds the real status.
 
 ## Functions
 
@@ -78,3 +78,4 @@ Use a counter-based generator, such as Philox. The distribution of $\omega$ does
 - **E3.** The results of a scenario do not change when more scenarios are simulated.
 - **E4.** Changing one car's action does not change the random numbers of the others.
 - **E5.** The uniforms pass a test of mean, variance, and correlation between neighbouring keys.
+- **E6.** The status that a policy sees on a lap is the one that sets the times and pit losses of that lap, in both cores.
