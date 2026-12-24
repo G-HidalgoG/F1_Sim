@@ -56,10 +56,12 @@ def load_race_control(session_key: int) -> pd.DataFrame:
 
 
 def load_season_sessions(year: int) -> pd.DataFrame:
-    """Races held in a season, and whether each one had a red flag or was run on wet tyres."""
+    """Races held in a season, with their circuit (short name), and whether each one had a red flag
+    or was run on wet tyres."""
     races = _get("sessions", {"year": year, "session_name": "Race"}, None)
     races = races[~races["is_cancelled"].astype(bool)] if "is_cancelled" in races else races
-    races = races[["year", "session_key", "date_start"]].reset_index(drop=True)
+    races = races.rename(columns={"circuit_short_name": "circuit"})
+    races = races[["year", "session_key", "date_start", "circuit"]].reset_index(drop=True)
     # Some messages of a red flag have no `flag`, and the API does not search inside a text.
     keys = {"session_key>": races["session_key"].min(), "session_key<": races["session_key"].max()}
     searches = {"red_flag": [("race_control", {"flag": "RED"})], "wet": []}

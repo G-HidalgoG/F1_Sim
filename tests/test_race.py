@@ -402,6 +402,27 @@ def test_e4_one_action_does_not_change_the_draws_of_the_others():
             np.testing.assert_array_equal(getattr(a, name), getattr(b, name), err_msg=name)
 
 
+def test_r9_a_larger_multiplier_gives_more_safety_cars():
+    """Full races with the file of a circuit. Margin: the difference is above 4 of its standard
+    errors, and close to the threefold rate, less what the longer neutralizations take up."""
+    config, n = files.load_config(CIRCUITS[0]), 200
+    seen = []
+    for value in (1.0, 3.0):
+        times = {"safety_car": {"value": value, "error": 0.0}}
+        config["neutralizations"]["circuit_multiplier"] = times
+        p = calibration.race_parameters(config, 70, SEED, np.arange(n))
+        # Only the track matters here, so there is one car, and it does not retire.
+        p = replace(p, base=p.base[:, :1], noise_deviation=p.noise_deviation[:1], retirement=0.0)
+        p = replace(p, oldest_tyre=np.full(3, 100))
+        states = run_laps(start([0.0], n=n), stay_out, p, np.arange(n))
+        z = np.array([state.z for state in states])
+        seen.append(((z[1:] == SAFETY_CAR) & (z[:-1] != SAFETY_CAR)).sum(axis=0))
+    few, many = seen
+    error = np.sqrt((few.var() + many.var()) / n)
+    assert many.mean() - few.mean() > 4 * error
+    assert 2 < many.mean() / few.mean() < 3.5
+
+
 # R6
 
 

@@ -90,6 +90,12 @@ def run_seasons(refresh):
     print("\nNeutralizations that cover the start of a lap (1 virtual, 2 safety car):")
     print(started[started["status"] > 0].groupby(["year", "status"]).size().to_string())
     print("\nRetirements:", laps.groupby("year")["retired"].sum().to_string(), sep="\n")
+    for kind, found in calibration.circuit_rates(laps).items():
+        verdict = "multipliers per circuit" if found["adopted"] else "common rate"
+        print(f"\nRate of {kind} per circuit: spread {found['spread']:.3f}, {verdict}")
+        gains = found["gains"]
+        print(f"Gain in left-out seasons: {gains.sum():.3f}", gains.round(3).to_dict())
+        print(found["table"].round(3).to_string())
 
 
 def load_reference():
@@ -103,6 +109,7 @@ def run_calibrate(circuit):
     raw, table = files.load_raw(race), files.load_lap_table(race)
     parameters, fit, stops, vsc = calibration.calibrate(
         race,
+        CIRCUITS[circuit][0],
         table,
         raw,
         calibration.safety_car_effect(load_reference()),

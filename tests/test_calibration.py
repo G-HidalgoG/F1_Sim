@@ -16,6 +16,7 @@ from pitwall.rng import uniform
 from pitwall.state import MEDIUM, Parameters, State
 
 CIRCUITS = ("2026_hungaroring", "2026_spielberg")  # the calibrated ones
+NAMES = dict(zip(CIRCUITS, ("Hungaroring", "Spielberg"), strict=True))  # in the seasons
 RACES = [race for race in CIRCUITS if race in files.stored_races()]
 SEED = 2026
 REPETITIONS = 200
@@ -305,7 +306,8 @@ def test_configs_are_the_current_fit(table, raw, common):
     is one unit of the last stored digit, which another machine may round differently."""
     race = table["race"].iloc[0]
     stored = leaves(files.load_config(race))
-    fresh = leaves(calibration.calibrate(race, table, raw, *common)[0])
+    assert NAMES[race] in set(common[1]["circuit"])
+    fresh = leaves(calibration.calibrate(race, NAMES[race], table, raw, *common)[0])
     assert stored.keys() == fresh.keys()
     for path, value in fresh.items():
         if isinstance(value, float):
@@ -415,6 +417,31 @@ def test_parameters_vary_with_the_errors_and_correlations_of_the_config(race):
     for fraction in (p.safety_car_kept, p.retirement, p.status_changes):
         assert ((fraction >= 0) & (fraction <= 1)).all()
     np.testing.assert_allclose(p.status_changes.sum(axis=-1), 1)
+
+
+def test_multipliers_of_the_circuit_scale_only_the_starts_from_green():
+    """Drawn once per scenario and never negative. The other parameters keep their draws."""
+    config, n = files.load_config(CIRCUITS[0]), 4000
+    config["neutralizations"].pop("circuit_multiplier", None)
+    plain = calibration.race_parameters(config, 20, SEED, np.arange(n))
+    several = {"vsc": {"value": 2.0, "error": 0.0}, "safety_car": {"value": 1.5, "error": 0.6}}
+    config["neutralizations"]["circuit_multiplier"] = several
+    scaled = calibration.race_parameters(config, 20, SEED, np.arange(n))
+    before, after = plain.status_changes, scaled.status_changes
+    for field in fields(Parameters):
+        if field.name != "status_changes":
+            old, new = getattr(plain, field.name), getattr(scaled, field.name)
+            np.testing.assert_allclose(new, old, rtol=1e-9, atol=1e-12, err_msg=field.name)
+    np.testing.assert_allclose(after[:, 1:], before[:, 1:], atol=1e-12)
+    np.testing.assert_allclose(after[:, 0, 1:, 1], 2 * before[:, 0, 1:, 1], atol=1e-12)
+    usable = before[:, 0, 4, 2] > 1e-4  # some common rates are drawn as 0
+    times = after[usable, 0, 4, 2] / before[usable, 0, 4, 2]
+    first = before[usable, 0, 1, 2]
+    np.testing.assert_allclose(after[usable, 0, 1, 2], times * first, atol=1e-9)
+    assert (times >= 0).all()
+    # Margin: 4 standard errors. The cut at 0 is 2.5 deviations away and moves the mean by 0.001.
+    assert abs(times.mean() - 1.5) < 4 * 0.6 / np.sqrt(usable.sum())
+    assert abs(times.std() / 0.6 - 1) < 4 / np.sqrt(2 * usable.sum()) + 0.01
 
 
 @pytest.mark.parametrize("race", CIRCUITS)

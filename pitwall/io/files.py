@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pandas as pd
+import pyarrow.parquet as pq
 import yaml
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
@@ -46,7 +47,10 @@ def load_history() -> dict[str, pd.DataFrame]:
 
 
 def has_history() -> bool:
-    return all((DATA_DIR / "history" / f"{name}.parquet").exists() for name in HISTORY_TABLES)
+    """Whether the seasons are stored. A copy from before the circuits were kept does not count."""
+    paths = {name: DATA_DIR / "history" / f"{name}.parquet" for name in HISTORY_TABLES}
+    stored = all(path.exists() for path in paths.values())
+    return stored and "circuit" in pq.read_schema(paths["sessions"]).names
 
 
 def save_lap_table(race: str, table: pd.DataFrame) -> None:

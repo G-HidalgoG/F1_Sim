@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from pitwall import calibration, track
+from pitwall.io import files
 from pitwall.state import GREEN, SAFETY_CAR, VSC
 
 
@@ -87,6 +88,7 @@ def history():
         "sessions": pd.DataFrame(
             {
                 "year": 2026,
+                "circuit": ["Here", "There"],
                 "session_key": [1, 2],
                 "date_start": [f"{date}T14:00:00+00:00" for date in dates],
                 "red_flag": False,
@@ -108,6 +110,7 @@ def history():
 def test_status_of_each_lap_of_a_season(history):
     laps = calibration.season_laps(history)
     assert laps["lap"].tolist() == list(range(1, 11))  # only the dry race
+    assert (laps["circuit"] == "Here").all()
     # Laps 5 to 7 start under the safety car. The last VSC does not cover the start of any lap.
     assert laps["status"].tolist() == [0, 0, 0, 1, 2, 2, 2, 0, 0, 0]
     assert laps["age"].tolist() == [0, 1, 2, 3, 1, 1, 2, 3, 1, 2]
@@ -131,6 +134,173 @@ def test_only_vscs_and_retirements_come_from_the_last_season(history):
     other = calibration.season_rates(pd.concat([quiet, laps]), quiet)
     assert other["green_to_vsc"]["value"] == other["retirement"]["value"] == 0
     assert other["vsc_to_safety_car"]["value"] == 1
+
+
+def test_a_history_without_circuits_has_to_be_downloaded_again(history, tmp_path, monkeypatch):
+    monkeypatch.setattr(files, "DATA_DIR", tmp_path)
+    assert not files.has_history()
+    files.save_history(history)
+    assert files.has_history()
+    files.save_history(history | {"sessions": history["sessions"].drop(columns="circuit")})
+    assert not files.has_history()
+
+
+# Rate per circuit
+
+
+def test_starts_from_green_of_each_race(history):
+    """Laps 2, 3, 4, 9, and 10 come after a green one, and 2 and 9 are the first after a start or a
+    restart. The safety car of lap 5 comes from a VSC, so it does not start from green."""
+    laps = calibration.season_laps(history)
+    vsc = calibration.race_starts(laps, calibration.VSC).iloc[0]
+    assert (vsc["circuit"], vsc["first"], vsc["later"]) == ("Here", 2, 3)
+    assert (vsc["first_events"], vsc["events"]) == (0, 1)
+    assert calibration.race_starts(laps, calibration.SAFETY_CAR)["events"].tolist() == [0]
+
+
+def starts_table(*rows):
+    columns = ["year", "circuit", "race", "first", "later", "first_events", "events"]
+    return pd.DataFrame(rows, columns=columns)
+
+
+SMALL = starts_table(
+    (2025, "a", 1, 10, 40, 1, 3),
+    (2025, "b", 2, 10, 40, 1, 1),
+    (2026, "a", 3, 10, 40, 2, 4),
+    (2026, "b", 4, 10, 90, 0, 2),
+)
+
+
+def test_multipliers_by_hand(monkeypatch):
+    monkeypatch.setattr(calibration, "fit_spread", lambda events, expected: 0.5)  # 1 / s^2 = 4
+    # Safety car: 4 events on 40 first laps and 6 on 210 later ones.
+    _, table = calibration.circuit_multipliers(SMALL, calibration.SAFETY_CAR)
+    expected = np.array([2 + 80 * 6 / 210, 2 + 130 * 6 / 210])
+    raw = (np.array([7, 3]) + 4) / (expected + 4)
+    scale = (raw * expected).sum() / 10
+    np.testing.assert_allclose(table["expected"], expected)
+    np.testing.assert_allclose(table["weight"], expected / (expected + 4))
+    np.testing.assert_allclose(table["multiplier"], raw / scale)
+    np.testing.assert_allclose(table["error"], np.sqrt([11, 7]) / (expected + 4) / scale)
+    # VSC: 4 events on 100 laps in 2025 and 6 on 150 in 2026, whose laps set the scale.
+    _, table = calibration.circuit_multipliers(SMALL, calibration.VSC)
+    raw = (np.array([7, 3]) + 4) / (np.array([4, 6]) + 4)
+    np.testing.assert_allclose(table["expected"], [4, 6])
+    np.testing.assert_allclose(table["multiplier"], raw / ((50 * raw[0] + 100 * raw[1]) / 150))
+
+
+CIRCUITS, HISTORIES = 200, 100
+
+
+def generated_starts(kind, multipliers, random):
+    """Four seasons with a race per circuit. In the last one, VSCs are three times as frequent."""
+    table = pd.DataFrame(
+        [(year, circuit) for year in range(2023, 2027) for circuit in range(len(multipliers))],
+        columns=["year", "circuit"],
+    ).assign(first=30, later=570)
+    table["race"] = table.index
+    times = multipliers[table["circuit"]]
+    if kind == calibration.VSC:
+        first = later = np.where(table["year"] == 2026, 0.018, 0.006)
+    else:
+        first, later = 0.09, 0.006
+    table["first_events"] = random.poisson(table["first"] * first * times)
+    table["events"] = table["first_events"] + random.poisson(table["later"] * later * times)
+    return table
+
+
+@pytest.mark.parametrize("kind", [calibration.VSC, calibration.SAFETY_CAR])
+def test_r8_a_known_spread_is_recovered(kind):
+    """Margin: 4 standard errors of the mean over the histories. There are many circuits because the
+    bias of the maximum likelihood falls with their number."""
+    random, true, found, scores = np.random.default_rng(7), 0.5, [], []
+    for _ in range(HISTORIES):
+        multipliers = random.gamma(1 / true**2, true**2, CIRCUITS)
+        starts = generated_starts(kind, multipliers, random)
+        spread, table = calibration.circuit_multipliers(starts, kind)
+        found.append(spread)
+        # Every circuit has the same laps, so the true ones around the common rate are these.
+        away = (table["multiplier"] - multipliers / multipliers.mean()) / table["error"]
+        scores.append((away**2).mean())
+        # The common level does not move.
+        level = starts if kind == calibration.SAFETY_CAR else starts[starts["year"] == 2026]
+        expected = calibration.expected_starts(level, kind, starts)
+        assert np.average(level["circuit"].map(table["multiplier"]), weights=expected) == (
+            pytest.approx(1)
+        )
+    assert abs(np.mean(found) - true) < 4 * np.std(found) / np.sqrt(HISTORIES)
+    # The errors of the multipliers are the real ones: squared, in units of the error, they are 1.
+    assert abs(np.mean(scores) - 1) < 4 * np.std(scores) / np.sqrt(HISTORIES)
+
+
+@pytest.mark.parametrize("kind", [calibration.VSC, calibration.SAFETY_CAR])
+def test_r8_without_spread_the_weight_is_close_to_zero(kind):
+    """With equal circuits, what the fit takes for spread is normal around 0 with a deviation of
+    sqrt(2 / circuits) in units of the weight, cut at 0. That gives the mean and the deviation of
+    the weight; the margin is 4 standard errors above that mean."""
+    random, weights = np.random.default_rng(7), []
+    for _ in range(HISTORIES):
+        starts = generated_starts(kind, np.ones(CIRCUITS), random)
+        weights.append(calibration.circuit_multipliers(starts, kind)[1]["weight"].mean())
+    size = np.sqrt(2 / CIRCUITS)
+    mean, deviation = size / np.sqrt(2 * np.pi), size * np.sqrt(1 / 2 - 1 / (2 * np.pi))
+    assert np.mean(weights) < mean + 4 * deviation / np.sqrt(HISTORIES)
+
+
+def test_r8_equal_circuits_keep_the_common_rate():
+    starts = SMALL.assign(first=10, later=40, first_events=1, events=2)
+    for kind in (calibration.VSC, calibration.SAFETY_CAR):
+        spread, table = calibration.circuit_multipliers(starts, kind)
+        assert spread == 0
+        assert (table["multiplier"] == 1).all() and (table["weight"] == 0).all()
+        assert (calibration.left_out_gains(starts, kind) == 0).all()
+
+
+@pytest.mark.parametrize("kind", [calibration.VSC, calibration.SAFETY_CAR])
+def test_r9_the_left_out_season_is_not_used_in_its_own_fit(kind):
+    """With ten times its events, the gain of a season is ten times as large: the probabilities of
+    its races do not depend on them. A circuit that is only in that season has the common rate."""
+    random = np.random.default_rng(7)
+    starts = generated_starts(kind, random.gamma(4, 1 / 4, 25), random)
+    starts.loc[starts["year"] == 2025, "circuit"] += 1  # circuit 25 is only in this season
+    gains = calibration.left_out_gains(starts, kind)
+    assert gains.sum() > 0  # the spread is large, and there are many events
+    more = starts.copy()
+    more.loc[more["year"] == 2025, ["first_events", "events"]] *= 10
+    changed = calibration.left_out_gains(more, kind)
+    assert changed[2025] == pytest.approx(10 * gains[2025])
+    assert changed[2024] != pytest.approx(gains[2024])  # the others do use it
+
+
+def test_gain_by_hand(monkeypatch):
+    """The multipliers of the other seasons are 2 and 1, and the new circuit has 1."""
+    table = pd.DataFrame({"multiplier": [2.0, 1.0]}, index=["a", "b"])
+    monkeypatch.setattr(calibration, "circuit_multipliers", lambda starts, kind: (0.5, table))
+    starts = starts_table(
+        (2025, "a", 1, 10, 40, 0, 1),
+        (2026, "a", 2, 10, 40, 0, 3),
+        (2026, "b", 3, 10, 40, 0, 1),
+        (2026, "c", 4, 10, 90, 0, 1),
+    )
+    gains = calibration.left_out_gains(starts, calibration.VSC)
+    mean = (50 * 2 + 50 * 1 + 100 * 1) / 200
+    assert gains[2026] == pytest.approx(3 * np.log(2 / mean) + 2 * np.log(1 / mean))
+    assert gains[2025] == 0  # a single race
+
+
+def test_r9_only_what_passed_the_check_goes_to_the_file():
+    table = pd.DataFrame(
+        {"events": 3, "expected": 1.5, "weight": 0.4, "multiplier": 1.4, "error": 0.3}, index=["a"]
+    )
+    passed = {"spread": 0.6, "adopted": True, "table": table}
+    found = {calibration.VSC: passed | {"adopted": False}, calibration.SAFETY_CAR: passed}
+    entries = calibration.multiplier_entries("a", found)["circuit_multiplier"]
+    assert set(entries) == {"unit", "origin", calibration.SAFETY_CAR}
+    assert entries[calibration.SAFETY_CAR]["value"] == 1.4
+    new = calibration.multiplier_entries("new", found)["circuit_multiplier"]
+    assert (new[calibration.SAFETY_CAR]["value"], new[calibration.SAFETY_CAR]["error"]) == (1, 0.6)
+    found[calibration.SAFETY_CAR] = passed | {"adopted": False}
+    assert calibration.multiplier_entries("a", found) == {}
 
 
 def test_close_pairs_by_hand():

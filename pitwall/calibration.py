@@ -24,6 +24,7 @@ MIN_STOPS = 3  # assumption: a race with fewer stops of a kind does not give its
 STATUS_AGES = 5  # ages 0 to 4 in the table of track changes; the last holds for the older ones
 
 GREEN, YELLOW, VSC, SAFETY_CAR = "green", "yellow", "vsc", "safety_car"
+_STATUS = {GREEN: 0, VSC: 1, SAFETY_CAR: 2}  # as in the state
 UNKNOWN = "unknown"  # the lap has no start date, so messages cannot be placed in it
 
 COMPOUNDS = ("SOFT", "MEDIUM", "HARD")  # in the order of the state
@@ -655,7 +656,8 @@ def season_laps(history: dict[str, pd.DataFrame]) -> pd.DataFrame:
         messages = history["neutralizations"].query("session_key == @session.session_key")
         rows += _race_laps(session, cars, messages.sort_values("date"))
     return pd.DataFrame(
-        rows, columns=["year", "race", "lap", "before", "age", "status", "running", "retired"]
+        rows,
+        columns=["year", "circuit", "race", "lap", "before", "age", "status", "running", "retired"],
     )
 
 
@@ -679,8 +681,8 @@ def _race_laps(session, cars, messages):
     for lap in range(1, laps + 1):
         running = int((done >= lap).sum() + (out & (done == lap - 1)).sum())
         retired = int((out & (done == lap - 1)).sum())
-        row = (session.year, session.session_key, lap, status[lap - 1], age, status[lap])
-        rows.append((*row, running, retired))
+        row = (session.year, session.circuit, session.session_key, lap, status[lap - 1], age)
+        rows.append((*row, status[lap], running, retired))
         age = age + 1 if status[lap] == status[lap - 1] else 1
     return rows
 
@@ -717,6 +719,129 @@ def season_rates(laps: pd.DataFrame, recent: pd.DataFrame) -> dict:
     }
 
 
+def race_starts(laps: pd.DataFrame, kind: str) -> pd.DataFrame:
+    """Neutralizations of a kind that start from green in each race, `events`, and its laps after a
+    green one: the `first` after the start or a restart, and the `later` ones. `first_events` are
+    the events on the first ones. `laps` comes from `season_laps`."""
+    green = laps[(laps["before"] == 0) & (laps["age"] >= 1)]
+    first, event = green["age"] == 1, green["status"] == _STATUS[kind]
+    counts = green[["year", "circuit", "race"]].assign(
+        first=first, later=~first, first_events=event & first, events=event
+    )
+    return counts.groupby(["year", "circuit", "race"], as_index=False).sum()
+
+
+def expected_starts(starts: pd.DataFrame, kind: str, known: pd.DataFrame) -> pd.Series:
+    """Events of each race of `starts` with the common rates of `known`: those of the safety car,
+    or that of the VSC in each season. A season that is not in `known` takes the VSC rate of all."""
+    if kind == SAFETY_CAR:
+        total = known[["first", "later", "first_events", "events"]].sum()
+        first = total["first_events"] / total["first"]
+        later = (total["events"] - total["first_events"]) / total["later"]
+        return starts["first"] * first + starts["later"] * later
+    total = known.assign(laps=known["first"] + known["later"])
+    season = total.groupby("year")[["events", "laps"]].sum()
+    rate = starts["year"].map(season["events"] / season["laps"])
+    rate = rate.fillna(total["events"].sum() / total["laps"].sum())
+    return (starts["first"] + starts["later"]) * rate
+
+
+def fit_spread(events, expected) -> float:
+    """Standard deviation between circuits of the real multipliers, by maximum likelihood.
+
+    With gamma multipliers around 1 and Poisson events, the events are negative binomial. It is 0
+    if no spread explains them better than equal circuits.
+    """
+    n, mean = np.asarray(events, dtype=float), np.asarray(expected, dtype=float)
+    n, mean = n[mean > 0], mean[mean > 0]
+
+    def loss(spread):
+        # Minus the logarithm of the likelihood over that of equal circuits.
+        a = 1 / spread**2
+        terms = special.gammaln(n + a) - special.gammaln(a) - (n + a) * np.log(a + mean)
+        return -(terms + a * np.log(a) + mean).sum()
+
+    tried = np.geomspace(0.02, 20, 60)
+    best = int(np.argmin([loss(spread) for spread in tried]))
+    limits = (tried[max(best - 1, 0)], tried[min(best + 1, len(tried) - 1)])
+    found = optimize.minimize_scalar(loss, bounds=limits, method="bounded")
+    return float(found.x) if found.fun < -1e-6 else 0.0  # the rounding of `gammaln` is smaller
+
+
+def circuit_multipliers(starts: pd.DataFrame, kind: str) -> tuple[float, pd.DataFrame]:
+    """Spread between circuits and, per circuit, how many times the common rate it has.
+
+    `starts` comes from `race_starts`. The multipliers are rescaled so that the events expected in
+    the races that set the common rate stay the same: all of them for the safety car, and those of
+    the last season for the VSC.
+    """
+    starts = starts.assign(expected=expected_starts(starts, kind, starts))
+    table = starts.groupby("circuit")[["events", "expected"]].sum()
+    spread = fit_spread(table["events"], table["expected"])
+    if spread == 0:
+        return spread, table.assign(weight=0.0, multiplier=1.0, error=0.0)
+    prior = 1 / spread**2
+    table["weight"] = table["expected"] / (table["expected"] + prior)
+    raw = (table["events"] + prior) / (table["expected"] + prior)
+    level = starts if kind == SAFETY_CAR else starts[starts["year"] == starts["year"].max()]
+    # In a season without events every lap still counts the same.
+    laps = level["expected"] if level["expected"].any() else level["first"] + level["later"]
+    scale = np.average(level["circuit"].map(raw), weights=laps)
+    table["multiplier"] = raw / scale
+    table["error"] = np.sqrt(table["events"] + prior) / (table["expected"] + prior) / scale
+    return spread, table
+
+
+def left_out_gains(starts: pd.DataFrame, kind: str) -> pd.Series:
+    """Per season, how much better the multipliers fitted with the others place its events among its
+    races: difference in the logarithm of the probability, against the common rate."""
+    gains = {}
+    for year in sorted(starts["year"].unique()):
+        known, left = starts[starts["year"] != year], starts[starts["year"] == year]
+        _, table = circuit_multipliers(known, kind)
+        multiplier = left["circuit"].map(table["multiplier"]).fillna(1.0)  # without history
+        # A common factor cancels out, so the VSC only needs the laps.
+        expected = (
+            expected_starts(left, kind, known)
+            if kind == SAFETY_CAR
+            else left["first"] + left["later"]
+        )
+        mean = np.average(multiplier, weights=expected)
+        gains[year] = float((left["events"] * np.log(multiplier / mean)).sum())
+    return pd.Series(gains, name="gain")
+
+
+def circuit_rates(laps: pd.DataFrame) -> dict:
+    """For each kind of neutralization, the `spread` between circuits, the `gains` of each left-out
+    season, whether the multipliers are `adopted`, and their `table`, one row per circuit."""
+    found = {}
+    for kind in (VSC, SAFETY_CAR):
+        starts = race_starts(laps, kind)
+        spread, table = circuit_multipliers(starts, kind)
+        gains = left_out_gains(starts, kind)
+        adopted = bool(spread > 0 and gains.sum() > 0)
+        found[kind] = {"spread": spread, "gains": gains, "adopted": adopted, "table": table}
+    return found
+
+
+def multiplier_entries(circuit: str, found: dict) -> dict:
+    """Multipliers of a circuit for its file, only of the kinds adopted in `circuit_rates`."""
+    entries = {}
+    for kind, result in found.items():
+        if not result["adopted"]:
+            continue
+        spread, table = result["spread"], result["table"]
+        # A circuit without history has the common rate, and the spread as its error.
+        row = {"multiplier": 1.0, "error": spread, "events": 0, "expected": 0.0, "weight": 0.0}
+        row = table.loc[circuit] if circuit in table.index else row
+        entries[kind] = {"value": _round(row["multiplier"]), "error": _round(row["error"])}
+        entries[kind] |= {"events": int(row["events"]), "expected": _round(row["expected"])}
+        entries[kind] |= {"weight": _round(row["weight"]), "spread": _round(spread)}
+    if not entries:
+        return {}
+    return {"circuit_multiplier": {"unit": "times the common rate", "origin": "data"} | entries}
+
+
 def status_changes(rates: dict) -> np.ndarray:
     """Table of `track.next_status`, (3, STATUS_AGES, 3), or (N, 3, STATUS_AGES, 3) if each value of
     `rates` is an array with one per scenario. The first lap of a race is always green."""
@@ -739,10 +864,13 @@ def status_changes(rates: dict) -> np.ndarray:
     return table
 
 
-def calibrate(race: str, table: pd.DataFrame, raw: dict, effect: dict, seasons: pd.DataFrame):
+def calibrate(
+    race: str, circuit: str, table: pd.DataFrame, raw: dict, effect: dict, seasons: pd.DataFrame
+):
     """Content of the file of the circuit, with the fit and the stops it comes from: all of them,
     and those under a VSC. `effect` is what a neutralization does, from `safety_car_effect`, and
-    `seasons` tells how often things happen, from `season_laps`: both are the same for all circuits."""
+    `seasons` tells how often things happen, from `season_laps`: both are the same for all circuits.
+    `circuit` is the name of the circuit in `seasons`."""
     fit = fit_pace(table)
     stops = pit_losses(table, raw["pit_stops"], raw["race_control"], fit)
     vsc = neutralized_losses(table, raw["pit_stops"], raw["race_control"], fit, VSC)
@@ -756,6 +884,7 @@ def calibrate(race: str, table: pd.DataFrame, raw: dict, effect: dict, seasons: 
     loss = config["pit_stop"]["typical_loss"]
     loss[SAFETY_CAR] = _safety_car_loss(loss[GREEN], effect["loss"])
     config |= race_section(table, close_pairs(table, raw["results"], fit), effect, seasons)
+    config["neutralizations"] |= multiplier_entries(circuit, circuit_rates(seasons))
     return config, fit, stops, vsc
 
 
@@ -986,17 +1115,34 @@ def _race_entries(config):
         rate = config["neutralizations"][name]
         for case, entry in {"": rate}.items() if "value" in rate else rate.items():
             entries[f"{name}{case}"] = (entry, (0.0, 1.0))
+    # Last, so that the draws of the others are the same with and without them.
+    for kind, entry in _multipliers(config).items():
+        entries[f"multiplier_{kind}"] = (entry, positive)
     return {k: v[0] for k, v in entries.items()}, {k: v[1] for k, v in entries.items()}
 
 
+def _multipliers(config):
+    """Entries of the multipliers of the circuit, by kind of neutralization, if it has any."""
+    found = config["neutralizations"].get("circuit_multiplier", {})
+    return {kind: found[kind] for kind in (VSC, SAFETY_CAR) if kind in found}
+
+
 def _drawn_rates(rates, drawn):
-    """The rates of the file with the values drawn per scenario instead of their entries."""
-    return {
+    """The rates of the file with the values drawn per scenario instead of their entries, and those
+    of a neutralization that starts from green times the multiplier of the circuit."""
+    found = {
         name: drawn[name].to_numpy()
         if "value" in rates[name]
         else {case: drawn[f"{name}{case}"].to_numpy() for case in rates[name]}
         for name in _RATES
     }
+    if "multiplier_vsc" in drawn:
+        found["green_to_vsc"] = found["green_to_vsc"] * drawn["multiplier_vsc"].to_numpy()
+    if "multiplier_safety_car" in drawn:
+        times = drawn["multiplier_safety_car"].to_numpy()
+        starts = found["green_to_safety_car"]
+        found["green_to_safety_car"] = {case: rate * times for case, rate in starts.items()}
+    return found
 
 
 def _round(x):

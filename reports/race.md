@@ -63,6 +63,67 @@ The probabilities depend on the laps spent in each status:
 | End of a safety car, after 1 / 2 / 3 / more laps | 0 / 0.28 / 0.48 / 0.57 |
 | Retirement, per car | 0.0030 ± 0.0004 |
 
+## Rate per circuit
+
+**Decision: the common rate stays, for the VSC and for the safety car.** The data show no difference between circuits, so `configs/` has no multipliers and its values do not change. The code that fits, checks, and applies them stays, and decides again whenever the seasons are downloaded.
+
+The 73 dry races without a red flag, at 25 circuits. Only neutralizations that start from green count.
+
+| | VSC | Safety car |
+|---|---|---|
+| Events | 31 | 38 |
+| Spread `s` between circuits | 0 | 0 |
+| Largest `s` the data allow (95%, one-sided) | 0.46 | 0.67 |
+| Gain leaving out 2023 / 2024 / 2025 / 2026 | 0.000 / 0.000 / 0.000 / 0.000 | 0.000 / 0.000 / -0.015 / 0.000 |
+| Total gain | 0.000 | -0.015 |
+| Adopted | No | No |
+
+- **A gain of 0 is not a tie by chance:** without that season, `s` is also 0, so both versions are the same. The exception is the safety car without 2025, with `s` = 0.23, and it predicts 2025 slightly worse than the common rate.
+- **Checked in another way:** if all the circuits were equal, differences as large as the real ones would appear in 94% (VSC) and 53% (safety car) of the cases (chi-squared statistic, 20,000 simulated histories).
+- **It does not prove that the circuits are equal.** With 600 simulated histories per case, on the real calendar, a multiplier is adopted this often (± 2 points at most):
+
+| Real spread | VSC | Safety car |
+|---|---|---|
+| 0 | 12% | 10% |
+| 0.5 | 31% | 41% |
+| 1 | 72% | 81% |
+
+They are close to those of `specs/race.md`, although two of the six (10% against 13%, and 31% against 36%) are 2 to 3 errors lower. That study is not stored, so the reason is not known. A spread of 1 can be ruled out; one of 0.4 cannot.
+
+**Events and expected events per circuit.** With `s` = 0, every circuit has a weight of 0 and a multiplier of 1, for both kinds.
+
+| Circuit | VSC | Expected | Safety car | Expected |
+|---|---|---|---|---|
+| Austin | 2 | 1.7 | 1 | 2.0 |
+| Baku | 0 | 1.5 | 4 | 1.9 |
+| Catalunya | 2 | 2.0 | 1 | 2.1 |
+| Hungaroring | 1 | 2.2 | 0 | 2.2 |
+| Imola | 1 | 0.6 | 1 | 1.1 |
+| Interlagos | 1 | 0.5 | 1 | 0.7 |
+| Jeddah | 0 | 0.7 | 3 | 1.4 |
+| Las Vegas | 2 | 1.4 | 3 | 1.9 |
+| Lusail | 1 | 1.7 | 5 | 2.2 |
+| Madring | 1 | 0.9 | 0 | 0.5 |
+| Melbourne | 3 | 1.0 | 0 | 1.1 |
+| Mexico City | 1 | 0.8 | 1 | 1.1 |
+| Miami | 3 | 1.7 | 2 | 2.1 |
+| Monte Carlo | 1 | 0.6 | 0 | 0.7 |
+| Montreal | 0 | 0.8 | 2 | 1.1 |
+| Monza | 0 | 0.8 | 0 | 1.2 |
+| Sakhir | 1 | 0.8 | 1 | 1.5 |
+| Shanghai | 1 | 1.4 | 2 | 1.5 |
+| Silverstone | 0 | 1.0 | 2 | 0.9 |
+| Singapore | 3 | 1.9 | 1 | 2.2 |
+| Spa-Francorchamps | 1 | 0.9 | 1 | 1.2 |
+| Spielberg | 3 | 2.1 | 2 | 2.5 |
+| Suzuka | 0 | 1.4 | 2 | 1.4 |
+| Yas Marina Circuit | 2 | 1.8 | 0 | 2.0 |
+| Zandvoort | 1 | 0.7 | 3 | 1.4 |
+
+**Known limit.** The races with a red flag or on wet tyres are left out, and they are not spread evenly, so a circuit can look calmer than it is.
+
+**R8 and R9: passed.** In generated histories of 200 circuits with a spread of 0.5, the fit recovers it and its errors are the real ones. With no spread, the weight is as low as chance gives. The gain of a season does not depend on its own events in the fit. In full races, a safety car multiplier of 3 gives more safety cars.
+
 ## Traffic and overtaking
 
 Both are fitted together, by maximum likelihood, on each car and the one ahead. A car that ends a lap within 1 s behind another hides its real pace, so that lap only says that it was fast enough to get there and did not pass.

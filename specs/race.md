@@ -69,6 +69,10 @@ With $s=0$, $w=0$ and the common rate comes out. A circuit without history gets 
 
 In 4,000 simulated histories per case with the real calendar, this adopts a multiplier 13% (safety car) and 14% (VSC) of the time when all the circuits are equal, 39% and 36% with $s=0.5$, and 83% and 74% with $s=1$. So keeping the common rate means that a difference was not shown, not that the circuits are equal.
 
+**Result (2026-12-24):** with 2023 to 2026, `s` = 0 for both kinds, so the common rate stays and `configs/` has no multipliers. The check is repeated when the seasons are downloaded again.
+
+The average used to rescale is weighted by the expected events, so the expected total does not change. A circuit without history gets exactly 1, with `s` as its error. When a season is left out, the VSC multipliers are rescaled with the last of the others.
+
 **Known limit.** Races with a red flag or on wet tyres are left out, and they are not spread evenly between circuits. A circuit whose crashes end in red flags, or where it often rains, can look calmer than it is.
 
 ### Link with crashes
