@@ -52,9 +52,9 @@ Ignored by git: `data/`, `models/`, and `results/`.
 ## 3. Modules & Contracts
 Keep one thin entry point: `main.py`.
 
-`python main.py data --circuit <circuit>` downloads a race if it is not stored, builds its lap table, and prints the D1 and D2 checks. `python main.py data --seasons` does the same with the neutralizations and retirements of 2023 to 2026, and prints how many there are per season. `--refresh` downloads them again. `main.py` holds the name of each circuit in both sources.
+`python main.py data --circuit <circuit>` downloads a race if it is not stored, builds its lap table, and prints the D1 and D2 checks. `python main.py data --seasons` does the same with the neutralizations and retirements of 2023 to 2026, with the circuit of each race, and prints how many there are per season and the check of the rates per circuit (`specs/race.md`). `--refresh` downloads them again. `main.py` holds the name of each circuit in both sources.
 
-`python main.py calibrate --circuit <circuit>` fits the parameters of a stored race, those of a single car and those of a race with rivals, and writes them in `configs/`, with their unit, origin, error, and correlations. It also needs the seasons and the nine reference races listed in `main.py`: seven with a safety car, plus Hungary and Spielberg. These files are not edited by hand.
+`python main.py calibrate --circuit <circuit>` fits the parameters of a stored race, those of a single car and those of a race with rivals, and writes them in `configs/`, with their unit, origin, error, and correlations. If the check of the rates per circuit favours them, it also writes the multipliers of the circuit. It also needs the seasons and the nine reference races listed in `main.py`: seven with a safety car, plus Hungary and Spielberg. These files are not edited by hand.
 
 Specs, one per area. Open only the ones the block asks for:
 - [State](./specs/state.md) — common contract: state, actions, interface, and randomness. It prevails over the others.
@@ -87,7 +87,7 @@ Specs, one per area. Open only the ones the block asks for:
 - **External APIs/SDKs:** OpenF1 (`requests`), main source — `io/openf1_source.py`; Jolpica (`requests`), checks and missing times — `io/jolpica_source.py`; live source, to be decided — `io/live.py`.
 
 ## 5. Blocks
-Build one block at a time, in order, unless the user asks to run independent blocks in parallel. The codes (E1, D1...) are the tests described in each `specs/` file.
+Build one block at a time, in the order they are listed (Block 13 goes between 5 and 6), unless the user asks to run independent blocks in parallel. The codes (E1, D1...) are the tests described in each `specs/` file.
 
 ### Block 1 — Validate libraries and data
 - **Goal:** confirm what the spec takes for granted before building on it.
@@ -129,9 +129,17 @@ Build one block at a time, in order, unless the user asks to run independent blo
 - **Done when:** R1 to R7. R1 checks that pitting costs positions.
 - **Parallel subtasks (optional):** none
 
+### Block 13 — Neutralization rate per circuit
+- **Goal:** multipliers per circuit for safety cars and VSCs, or a measured reason to keep the common rate. A negative result also closes it.
+- **Depends on:** 5. To be built before Block 6.
+- **Context:** `specs/race.md`, `specs/data.md`
+- **Files:** `pitwall/calibration.py`, `pitwall/io/openf1_source.py`, `pitwall/io/files.py`, `main.py`, `configs/`, `tests/test_track.py`, `tests/test_calibration.py`, `tests/test_race.py`, `reports/race.md`
+- **Done when:** R8 and R9 pass, R6 still passes, and the report gives, for each kind of event, the spread `s`, the gains, the decision, and the weight and multiplier of each circuit.
+- **Parallel subtasks (optional):** none
+
 ### Block 6 — Numba and full races
 - **Goal:** parallel CPU core and Monte Carlo report. First use finished.
-- **Depends on:** 5
+- **Depends on:** 5, 13
 - **Context:** `specs/state.md`, `specs/compute.md`, `specs/monte_carlo.md`
 - **Files:** `pitwall/core_numba.py`, `pitwall/monte_carlo.py`, `main.py`, `tests/test_numba.py`, `tests/test_monte_carlo.py`, `reports/timings.md`, `reports/validation.md`
 - **Done when:** N1 to N3 and M1 to M3.
