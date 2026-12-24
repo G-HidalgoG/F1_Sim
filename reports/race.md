@@ -44,10 +44,12 @@ Dry races without a red flag, from 2023 to 2026. Neutralizations counted are tho
 
 | Season | Races | VSC per race | Safety cars per race | Retirements per race |
 |---|---|---|---|---|
-| 2023 | 17 | 0.24 | 0.59 | 1.8 |
-| 2024 | 19 | 0.16 | 0.47 | 1.5 |
-| 2025 | 21 | 0.48 | 0.57 | 1.7 |
-| 2026 | 16 | 0.88 | 0.50 | 3.4 |
+| 2023 | 17 | 0.24 | 0.59 | 2.2 |
+| 2024 | 19 | 0.16 | 0.47 | 1.7 |
+| 2025 | 21 | 0.48 | 0.57 | 1.9 |
+| 2026 | 16 | 0.88 | 0.50 | 3.8 |
+
+**A car that stops in the last 10% of the race also counts as retired.** The results classify it with a number, so only its status tells it from a lapped car. Until 2026-12-24 these cars were not counted: the rate was 0.0030 per car and lap, and 3.4 per race in 2026. In two cars of earlier seasons (Australia 2024 and Canada 2025) the source gives a status of finished with fewer laps than the leader; they are not counted, and those seasons do not set the rate.
 
 **Earlier seasons are only used where 2026 agrees with them.** Safety cars, and how long each neutralization lasts, come from the four seasons. How often a VSC starts and a car retires come only from 2026: that season had about three times as many VSCs per race as the mean of the other three, and twice as many retirements.
 
@@ -61,7 +63,7 @@ The probabilities depend on the laps spent in each status:
 | End of a VSC, after 1 lap / later | 0.70 / 1.00 |
 | VSC that becomes a safety car | 0.026 ± 0.026 |
 | End of a safety car, after 1 / 2 / 3 / more laps | 0 / 0.28 / 0.48 / 0.57 |
-| Retirement, per car | 0.0030 ± 0.0004 |
+| Retirement, per car | 0.0034 ± 0.0004 |
 
 ## Rate per circuit
 
@@ -153,22 +155,22 @@ Both are fitted together, by maximum likelihood, on each car and the one ahead. 
 | VSCs, first and second half | 7 and 7 | 7.5 ± 3.0 and 7.4 ± 3.0 |
 | Safety cars | 4 and 4 | 5.3 ± 2.2 and 5.3 ± 2.2 |
 | Neutralized laps | 26 and 24 | 26.5 ± 9.1 and 27.1 ± 9.8 |
-| Retirements | 28 and 26 | 28.4 ± 5.8 and 27.6 ± 5.8 |
+| Retirements | 33 and 28 | 30.2 ± 5.9 and 31.9 ± 5.7 |
 
 The halves take the 16 dry races of 2026 alternately; the rates come from all the other races, those of 2023 to 2025 included.
 
 | R6: races of the fit | Hungary | Spielberg |
 |---|---|---|
 | Overtakes, real | 41 | 39 |
-| Overtakes, simulated (95% interval) | 38 (20 to 69) | 39 (20 to 72) |
+| Overtakes, simulated (95% interval) | 37 (20 to 65) | 38 (20 to 69) |
 | Passes on odd laps, fitted on the even ones: real, predicted | 14, 17.5 | 9, 13.9 |
 | Passes on even laps, fitted on the odd ones: real, predicted | 14, 15.8 | 20, 16.9 |
 | Stops per car, real | 2.05 | 1.86 |
-| Stops per car, simulated | 2.10 | 2.08 |
+| Stops per car, simulated | 2.07 | 2.04 |
 
 1. **Overtakes are not compared with a race out of the fit.** There is only one race per circuit in 2026, and the values do not transfer. Laps out of the fit replace it.
 2. **The stops are not a prediction of the simulator.** Until Block 8 there is no policy. The one of the test splits the race into the number of equal stints that is fastest with the calibrated wear and pit loss.
-3. **It says little about retirements.** With the rates of the four seasons, clearly lower, it passes too. It does not support using only 2026 for them.
+3. **Retirements support using only 2026.** With the rate of the four seasons, clearly lower, one of the halves is 3.2 deviations away and the test fails.
 4. **Yellow flags:** the real overtakes leave out the laps with a yellow flag, and the simulator has none. On both sides, the lap of a stop and the next one do not count.
 
 ## Too many cars close together
@@ -258,7 +260,7 @@ R1 to R7 and E1 to E4 passed in that copy; R1 to R5 and R7 use invented values w
 - The drawn parameters are kept within what is possible, which moves some means: the fraction of the gaps kept behind the safety car is 0.08 on average instead of 0.05, and the traffic loss is 0 in 5% (Hungary) and 9% (Spielberg) of the scenarios.
 - A safety car slows the race from the next lap on, so about half a lap of it is not simulated. It affects all the cars alike.
 - 6 of the 20 VSCs of 2026 do not cover the start of any lap and are not simulated.
-- The probability of a retirement is the same on every lap. In the real races, 17 of 149 happened on the first one.
+- The probability of a retirement is the same on every lap. In the real races, 17 of 171 happened on the first one.
 - A car that stops has no traffic on that lap. It meets the cars around it from the next one.
 
 ## Numbers chosen by hand

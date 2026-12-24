@@ -676,7 +676,8 @@ def _race_laps(session, cars, messages):
     status[since + 1 :] = current
 
     done = cars["laps"].to_numpy()
-    out = cars["position_text"].to_numpy() == "R"
+    # A car that stops with 90% of the race done is classified with a number.
+    out = (cars["position_text"].eq("R") | cars["status"].eq("Retired")).to_numpy()
     rows, age = [], 0
     for lap in range(1, laps + 1):
         running = int((done >= lap).sum() + (out & (done == lap - 1)).sum())
@@ -1079,6 +1080,109 @@ def race_parameters(config: dict, laps: int, seed: int, scenarios) -> Parameters
         safety_car_kept=drawn["safety_car_kept"].to_numpy(),
         retirement=drawn["retirement"].to_numpy(),
     )
+
+
+def starting_places(results: pd.DataFrame) -> pd.Series:
+    """Place of each car of a race on the grid, from 1, by car number. Those that start from the pit
+    lane go last, and those that did not start do not count."""
+    started = results[results["position_text"] != "W"].set_index("driver_number")["grid"]
+    return started.where(started > 0, np.inf).rank(method="first").astype(int)
+
+
+def fit_start(first_laps: dict, seed: int = 2026, draws: int = 400) -> dict:
+    """What happens on the first lap. `first_laps` holds, per race, a table by car with its `place` on
+    the grid and `H` at the end of the lap, and the green lap of the circuit in `green_lap`.
+
+    Each car gets its place plus a normal variation, and their order is the one after the lap. The
+    deviation, in places, is the one that gives the real mean change of position. `gaps` are the
+    seconds to the leader of each position, the median of the races, and `leader`, the time of the
+    leader over the green lap. `error` is that of the deviation, leaving out one race at a time.
+    """
+    random, moves, gaps, leader = np.random.default_rng(seed), {}, {}, []
+    for race, (cars, green_lap) in first_laps.items():
+        cars = cars.dropna()
+        H = np.sort(cars["H"].to_numpy())
+        gaps[race] = pd.Series(H - H[0], np.arange(1, len(H) + 1))
+        leader.append(H[0] / green_lap)
+        place = cars["place"].rank().to_numpy()
+        change = np.abs(cars["H"].rank(method="first").to_numpy() - place).mean()
+        moves[race] = (place, change, random.standard_normal((draws, len(H))))
+
+    def deviation(races):
+        def excess(spread):
+            simulated = [
+                np.abs(stats.rankdata(place + spread * normal, axis=1) - place).mean()
+                for place, _, normal in (moves[race] for race in races)
+            ]
+            return np.mean(simulated) - np.mean([moves[race][1] for race in races])
+
+        return optimize.brentq(excess, 0.0, 50.0, xtol=1e-3)
+
+    without = np.array([deviation([r for r in moves if r != race]) for race in moves])
+    # The last positions come from fewer races, so their medians could go backwards.
+    of_position = pd.DataFrame(gaps).median(axis=1).cummax()
+    return {
+        "deviation": float(deviation(list(moves))),
+        "error": float(_jackknife_error(without)),
+        "gaps": of_position.to_numpy(),
+        "leader": float(np.median(leader)),
+        "races": len(moves),
+    }
+
+
+def pace_in_races(tables: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """Pace of each car, as the seconds per lap to the fastest one, over several races: the mean, its
+    `error` when predicting another race, and the number of `races`. `tables` are lap tables.
+
+    A race only counts for the cars with enough clean laps in it, the ones that have their own noise.
+    The spread between races is common to all the cars, because each one has few.
+    """
+    gaps = {}
+    for race, table in tables.items():
+        clean = table.loc[table["clean"], "compound"]
+        fit = fit_pace(table, compounds=[c for c in COMPOUNDS if (clean == c).any()])
+        base = fit.parameters.filter(like="base_", axis=0)
+        base = base.loc[base["laps"] >= LAPS_FOR_NOISE, "value"]
+        gaps[race] = base - base.min()
+    gaps = pd.DataFrame(gaps)
+    gaps.index = gaps.index.str.removeprefix("base_").astype(int)
+    mean, races = gaps.mean(axis=1), gaps.count(axis=1)
+    squares = gaps.sub(mean, axis=0).pow(2).to_numpy()
+    spread = np.sqrt(np.nansum(squares) / (races - 1).sum())
+    error = spread * np.sqrt(1 + 1 / races)
+    return pd.DataFrame({"gap_s": mean, "error": error, "races": races}).sort_index()
+
+
+def with_other_pace(config: dict, pace: pd.DataFrame) -> dict:
+    """The file of a circuit with the cars and the pace of `pace`, from `pace_in_races`, instead of
+    those of its own race, and the same noise for every car: the deviation of all of them.
+
+    What stays is of the circuit, and that includes the base pace of its fastest car, which is common
+    to all and does not change the positions. The new paces are drawn apart from the other values.
+    """
+    lap = config["lap_time"]
+    own, noise = lap["base"]["cars"], lap["noise"]["cars"]
+    fastest = min(entry["value"] for entry in own.values())
+    laps = np.array([own[car]["laps"] for car in own])
+    common = np.sqrt(np.average([noise[car]["value"] ** 2 for car in own], weights=laps))
+    names, matrix = lap["correlations"]["names"], lap["correlations"]["lower_triangle"]
+    kept = [i for i, name in enumerate(names) if not name.startswith("base_")]
+    inner = _full_matrix(matrix)[np.ix_(kept, kept)]
+    correlation = linalg.block_diag(np.eye(len(pace)), inner)
+    base = {
+        int(car): {"value": float(fastest + row.gap_s), "error": float(row.error)}
+        for car, row in pace.iterrows()
+    }
+    correlations = {
+        "names": [f"base_{car}" for car in base] + [names[i] for i in kept],
+        "lower_triangle": [list(row[: i + 1]) for i, row in enumerate(correlation)],
+    }
+    changes = {
+        "base": lap["base"] | {"cars": base},
+        "noise": lap["noise"] | {"cars": {car: {"value": float(common)} for car in base}},
+        "correlations": correlations,
+    }
+    return config | {"lap_time": lap | changes}
 
 
 def _full_matrix(lower_triangle):

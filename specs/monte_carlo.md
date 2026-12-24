@@ -6,7 +6,9 @@ Simulates $N$ races from the start, or from any state, and summarizes the result
 
 ## Race start
 
-Lap 1 is modelled separately: grid position plus a random variation per car, converted into the `H` values at the end of the first lap. It is calibrated with the real position changes on the first lap.
+Lap 1 is modelled separately, and the core starts on lap 2. Each car gets its place on the grid plus a normal variation; the order of the result is its position after the lap, and each position has a gap to the leader. The deviation is the one that gives the real mean change of position on the first lap, the gaps are the median of the stored 2026 races, and the time of the leader is a ratio to the green lap. They are fitted when the command runs, not stored in `configs/`. A car can retire on lap 1 with the usual probability. Cars that start from the pit lane go last.
+
+Until Block 8, the strategy is provisional: everyone starts on new mediums and goes on to hards, with the number of equal stints that is fastest, 25% shorter or longer at random, and stops sooner under a neutralization.
 
 ## Results
 
@@ -19,7 +21,13 @@ Not every race is stored. Only the counts are.
 
 ## Validation with real races
 
-Each race not used in calibration is simulated, and we look at the probability the simulator gave to the real result. It is compared with two simple references: everyone finishes where they started, and historical frequencies by grid position. If it does not beat them, the simulator adds nothing yet.
+Each calibrated race is simulated from its grid, and the prediction is compared with two simple references: everyone finishes where they started, and the historical frequencies by place on the grid, from all the other races since 2023. If it does not beat them, the simulator adds nothing yet.
+
+The pace of each car never comes from the race that is predicted: it is its mean difference to the fastest car in the other stored 2026 races, with the error of predicting one more race, and the noise is common to all the cars. The parameters of the circuit do come from the race itself, because there is only one per circuit, and the report says so.
+
+The score is the ranked probability score, in positions: lower is better, and for a prediction without doubt it is the distance to the real position. The error of the difference between two predictions is its deviation when each simulated race is taken as the real one, because the cars of a race are not independent. A reference is beaten if the mean score of all the races is lower by more than 2 errors.
+
+**Result (2026-12-24):** with Hungary and Spielberg, neither is beaten: -0.06 ± 0.51 against the grid and +0.21 ± 0.19 against the history. Nothing was adjusted. It is repeated in Block 8 with its policy.
 
 ## Tests
 

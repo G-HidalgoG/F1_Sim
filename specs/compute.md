@@ -19,7 +19,7 @@ The single-car functions (`car.py`, `track.py`, `rng.py`) are written once, **de
 
 Only if that fails, they are written undecorated and each version wraps them: `@njit` on CPU and `@cuda.jit(device=True)` on GPU. Wrapping only the outer function is not enough, because Numba does not accept a plain Python function called inside it. Each version wraps the inner functions first, and then wraps a copy of the outer one whose global names point to them (`types.FunctionType` with the same code and modified globals).
 
-All versions share the contract, parameters, and random numbers. The version is chosen with an argument.
+All versions share the contract, parameters, and random numbers.
 
 ## Measured starting point
 
@@ -30,6 +30,8 @@ A simplified prototype of the contract (22 cars, 70 laps, uncalibrated) in Numba
 - a decision with 4 actions and 1,000 scenarios from the first lap would fit in a few tenths of a second.
 
 Consequence: **the CPU is probably enough for the normal rollout**. The GPU is justified by tree search, by generating data to train networks, and by parameter sweeps. This is decided by measuring, not in advance.
+
+Measured in Block 6 on the reference laptop (`reports/timings.md`): 222 µs per full race with one thread and 23 µs with 28, for 22 cars and 70 laps. Drawing the parameters takes about 135 µs per race, more than simulating it with all the threads. The compiled code is not kept on disk, because Numba does not notice changes in `car.py` or `track.py`: each process compiles once, in about 9 s.
 
 ## Rules
 

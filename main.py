@@ -1,12 +1,12 @@
 """Entry point. `data` downloads a race once, stores it, and builds its lap table, or downloads the
-neutralizations and retirements of several seasons. `calibrate` fits the parameters of a circuit on
-them and writes them in `configs/`."""
+results and neutralizations of several seasons. `calibrate` fits the parameters of a circuit on them
+and writes them in `configs/`. `race` simulates full races of a calibrated circuit."""
 
 import argparse
 
 import pandas as pd
 
-from pitwall import calibration
+from pitwall import calibration, monte_carlo
 from pitwall.io import files, jolpica_source, openf1_source
 
 YEAR = 2026
@@ -44,13 +44,32 @@ def main():
     data.add_argument("--refresh", action="store_true", help="download it again")
     calibrate = commands.add_parser("calibrate", help="fit the parameters of a circuit")
     calibrate.add_argument("--circuit", choices=CALIBRATED, required=True)
+    race = commands.add_parser("race", help="simulate full races from the grid of 2026")
+    race.add_argument("--circuit", choices=CALIBRATED, required=True)
+    race.add_argument("-N", type=int, default=10_000, help="number of races")
+    race.add_argument("--seed", type=int, default=0)
+    how = race.add_mutually_exclusive_group()
+    how.add_argument("--scenario", type=int, help="show every lap of this one of the N races")
+    how.add_argument(
+        "--validate",
+        action="store_true",
+        help="compare with the real result, with the pace of the cars in the other races",
+    )
     args = parser.parse_args()
+    if args.command == "race" and args.N < 1:
+        parser.error("-N must be at least 1")
+    if args.command == "race" and min(args.seed, args.scenario or 0) < 0:
+        parser.error("--seed and --scenario cannot be negative")
     if args.command == "data" and args.seasons:
         run_seasons(args.refresh)
     elif args.command == "data":
         run_data(args.circuit, args.refresh)
-    else:
+    elif args.command == "calibrate":
         run_calibrate(args.circuit)
+    elif args.validate:
+        run_validation(args.circuit, args.seed, args.N)
+    else:
+        run_race(args.circuit, args.seed, args.N, args.scenario)
 
 
 def run_data(circuit, refresh):
@@ -124,6 +143,80 @@ def run_calibrate(circuit):
     print("\nStops under a VSC:", vsc.round(2).to_string(), sep="\n")
     print("\nDelay:", parameters["pit_stop"]["delay"])
     print(f"Noise kept per lap: {fit.persistence:.3f} +- {fit.persistence_error:.3f}")
+
+
+def load_grid(circuit):
+    """Rows of the race of this year in the results of the seasons, and those of all the others."""
+    results = files.load_history()["results"]
+    mine = results["date"].str.startswith(str(YEAR)) & (results["circuit_id"] == CIRCUITS[circuit][1])
+    return results[mine], results[~mine]
+
+
+def load_first_laps(without=None):
+    """First lap of each stored race, for `calibration.fit_start`, except that of a circuit."""
+    first_laps = {}
+    for circuit in CIRCUITS:
+        race = f"{YEAR}_{circuit}"
+        if circuit == without or race not in files.stored_races():
+            continue
+        table = files.load_lap_table(race)
+        times = table[table["lap"] == 1].set_index("car")["H"]
+        places = calibration.starting_places(load_grid(circuit)[0])
+        cars = pd.DataFrame({"place": places, "H": times})
+        first_laps[race] = (cars, table.loc[table["clean"], "lap_time_s"].median())
+    return first_laps
+
+
+def run_race(circuit, seed, n, scenario):
+    config = files.load_config(f"{YEAR}_{circuit}")
+    result, _ = load_grid(circuit)
+    places = calibration.starting_places(result)
+    cars = list(config["lap_time"]["base"]["cars"])
+    start = calibration.fit_start(load_first_laps())
+    race = monte_carlo.Race(config, int(result["laps"].max()), places.loc[cars].rank(), start)
+    left_out = sorted(set(places.index) - set(cars))
+    print(f"{YEAR}_{circuit}: {race.laps} laps, {len(cars)} cars, seed {seed}")
+    if left_out:
+        print("Without clean laps to know their pace, so they do not race:", *left_out)
+    if scenario is not None:
+        print(monte_carlo.one_race(race, seed, scenario).round(3).to_string(index=False))
+        return
+    counts = monte_carlo.count_races(race, seed, n)
+    table = monte_carlo.summary(counts, cars).sort_values("position")
+    print(f"\n{n} races. Means with their standard error, probabilities with their 95% interval:")
+    print(table.round(3).to_string())
+    positions = pd.DataFrame(counts.position / n, cars, range(1, len(cars) + 1))
+    low, high = monte_carlo.proportion_interval(counts.position, n)
+    print(f"\nProbability of each position, with a 95% interval of +-{(high - low).max() / 2:.3f} at most:")
+    print(positions.loc[table.index].round(3).to_string())
+    laps = pd.Series(counts.stop_lap.sum(axis=0) / (n * len(cars)), name="stops per car")
+    print("\nStops per car on each lap:", laps[laps > 0].round(3).to_dict())
+
+
+def run_validation(circuit, seed, n):
+    race_name = f"{YEAR}_{circuit}"
+    config = files.load_config(race_name)
+    result, others = load_grid(circuit)
+    places = calibration.starting_places(result)
+    tables = {race: files.load_lap_table(race) for race in files.stored_races() if race != race_name}
+    pace = calibration.pace_in_races(tables)
+    missing = sorted(set(places.index) - set(pace.index))
+    if missing:
+        raise ValueError(f"no pace in the other races for cars {missing}")
+    config = calibration.with_other_pace(config, pace.loc[places.index])
+    start = calibration.fit_start(load_first_laps(without=circuit))
+    race = monte_carlo.Race(config, int(result["laps"].max()), places, start)
+    final = result.set_index("driver_number")["position"]
+    by_car, scores = monte_carlo.validate(race, final, others, seed, n)
+    print(f"{race_name}: pace of the cars from {len(tables)} other races, {n} simulated races")
+    print(pace.loc[places.index].round(3).to_string())
+    print(f"\nFirst lap, from {start['races']} other races: deviation of {start['deviation']:.2f} ")
+    print(f"places +- {start['error']:.2f}")
+    print("\nReal position, 90% interval of the simulated ones, and scores (lower is better):")
+    print(by_car.sort_values("real").round(3).to_string())
+    inside = by_car["real"].between(by_car["low"], by_car["high"])
+    print(f"\nInside the interval: {inside.sum()} of {len(inside)}")
+    print("\nMean score against each reference:", scores.round(3).to_string(), sep="\n")
 
 
 def download(openf1_name, jolpica_name):

@@ -5,7 +5,7 @@
 | Data | Source |
 |---|---|
 | Lap and sector times, compound, age, pit laps, time in the pit lane, gaps during the lap, overtakes, race control messages | OpenF1 |
-| First lap time, missing lap times, position on each lap, official race time | Jolpica |
+| First lap time, missing lap times, position on each lap, official race time, grid and result of every race since 2023 | Jolpica |
 
 Telemetry websites are not scraped unless a specific piece of data is missing from both sources. Before doing so, note which data it is, for which parameter, and whether the site's terms allow it.
 

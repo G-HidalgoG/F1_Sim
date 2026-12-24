@@ -101,6 +101,8 @@ def history():
                 "date": [dates[0]] * 4 + [dates[1]],
                 "laps": [10, 9, 4, 0, 10],  # the second car was lapped
                 "position_text": ["1", "2", "R", "W", "1"],
+                "status": ["Finished", "Lapped", "Retired", "Did not start", "Finished"],
+                "grid": [2, 1, 3, 4, 1],
             }
         ),
     }
@@ -124,6 +126,21 @@ def test_status_of_each_lap_of_a_season(history):
 
 
 @pytest.mark.filterwarnings("ignore:invalid value")
+def test_a_car_that_stops_near_the_end_counts_as_retired(history):
+    """With 90% of the race done it is classified with a number, like the lapped car, which did the
+    same laps. Only the status tells them apart."""
+    lapped = calibration.season_laps(history)
+    history["results"].loc[1, "status"] = "Retired"
+    stopped = calibration.season_laps(history)
+    assert lapped["retired"].tolist() == [0] * 4 + [1] + [0] * 5
+    assert stopped["retired"].tolist() == [0] * 4 + [1] + [0] * 4 + [1]
+    assert stopped["running"].tolist() == [3] * 5 + [2] * 5  # it starts the last lap
+    # A car without classification counts whatever the source says of it.
+    history["results"].loc[2, "status"] = "Accident"
+    assert calibration.season_laps(history).equals(stopped)
+
+
+@pytest.mark.filterwarnings("ignore:invalid value")
 def test_only_vscs_and_retirements_come_from_the_last_season(history):
     """A quiet season next to the one of the test: 3 cars on 10 green laps."""
     laps = calibration.season_laps(history)
@@ -136,13 +153,14 @@ def test_only_vscs_and_retirements_come_from_the_last_season(history):
     assert other["vsc_to_safety_car"]["value"] == 1
 
 
-def test_a_history_without_circuits_has_to_be_downloaded_again(history, tmp_path, monkeypatch):
+def test_a_history_without_all_its_columns_has_to_be_downloaded_again(history, tmp_path, monkeypatch):
     monkeypatch.setattr(files, "DATA_DIR", tmp_path)
     assert not files.has_history()
     files.save_history(history)
     assert files.has_history()
-    files.save_history(history | {"sessions": history["sessions"].drop(columns="circuit")})
-    assert not files.has_history()
+    for table, column in (("sessions", "circuit"), ("results", "grid"), ("results", "status")):
+        files.save_history(history | {table: history[table].drop(columns=column)})
+        assert not files.has_history()
 
 
 # Rate per circuit

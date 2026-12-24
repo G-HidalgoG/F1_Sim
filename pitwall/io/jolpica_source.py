@@ -55,18 +55,22 @@ def load_lap_times(year: int, race_round: int) -> pd.DataFrame:
 
 
 def load_season_results(year: int) -> pd.DataFrame:
-    """Laps completed by each car in every race of a season. In `position_text`, R is a retirement
-    and W, a car that did not start."""
+    """Result and grid position of each car in every race of a season. In `position_text`, R is a
+    retirement and W, a car that did not start. A car that stops with 90% of the race done has a number
+    there, and only its `status` tells. A `grid` of 0 is a start from the pit lane."""
     rows, offset, total = [], 0, 1
     while offset < total:
         page = _get(f"{year}/results", offset)
         for race in page["RaceTable"]["Races"]:
             for result in race["Results"]:
-                rows.append((race["date"], int(result["laps"]), result["positionText"]))
+                numbers = (result[name] for name in ("laps", "number", "grid", "position"))
+                texts = (race["Circuit"]["circuitId"], result["positionText"], result["status"])
+                rows.append((race["date"], *texts, *map(int, numbers)))
         total = int(page["total"])
         offset += _PAGE_ROWS
         time.sleep(_PAUSE_S)
-    return pd.DataFrame(rows, columns=["date", "laps", "position_text"])
+    texts, numbers = ["circuit_id", "position_text", "status"], ["laps", "driver_number", "grid"]
+    return pd.DataFrame(rows, columns=["date", *texts, *numbers, "position"])
 
 
 def _lap_row(lap: int, timing: dict) -> dict:

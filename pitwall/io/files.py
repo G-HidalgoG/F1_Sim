@@ -47,10 +47,12 @@ def load_history() -> dict[str, pd.DataFrame]:
 
 
 def has_history() -> bool:
-    """Whether the seasons are stored. A copy from before the circuits were kept does not count."""
+    """Whether the seasons are stored. A copy from before the circuits, the grids, or the status of each
+    car were kept does not count."""
     paths = {name: DATA_DIR / "history" / f"{name}.parquet" for name in HISTORY_TABLES}
     stored = all(path.exists() for path in paths.values())
-    return stored and "circuit" in pq.read_schema(paths["sessions"]).names
+    needed = (("sessions", "circuit"), ("results", "grid"), ("results", "status"))
+    return stored and all(column in pq.read_schema(paths[n]).names for n, column in needed)
 
 
 def save_lap_table(race: str, table: pd.DataFrame) -> None:

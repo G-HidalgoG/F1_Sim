@@ -166,4 +166,4 @@ neutralizations:
     after_2_laps: {value: 0.28205, error: 0.07206, chances: 39}
     after_3_laps: {value: 0.48148, error: 0.09616, chances: 27}
     later: {value: 0.56522, error: 0.10337, chances: 23}
-retirement: {unit: probability per car and lap, origin: data, value: 0.00302, error: 0.00041, chances: 17860}
+retirement: {unit: probability per car and lap, origin: data, value: 0.00341, error: 0.00044, chances: 17867}

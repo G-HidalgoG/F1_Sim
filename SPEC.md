@@ -56,6 +56,8 @@ Keep one thin entry point: `main.py`.
 
 `python main.py calibrate --circuit <circuit>` fits the parameters of a stored race, those of a single car and those of a race with rivals, and writes them in `configs/`, with their unit, origin, error, and correlations. If the check of the rates per circuit favours them, it also writes the multipliers of the circuit. It also needs the seasons and the nine reference races listed in `main.py`: seven with a safety car, plus Hungary and Spielberg. These files are not edited by hand.
 
+`python main.py race --circuit <circuit>` simulates `-N` races from the real grid with the file of the circuit and prints, per car, the probability of each position, the means with their error, and the stops. The cars without clean laps in that race are not in the file and do not race. `--scenario <number>` prints every lap of one race instead, and `--validate` compares with the real result, with the pace of the cars from the other stored races (`specs/monte_carlo.md`). `--seed` changes the random numbers. It needs the stored races and the seasons.
+
 Specs, one per area. Open only the ones the block asks for:
 - [State](./specs/state.md) — common contract: state, actions, interface, and randomness. It prevails over the others.
 - [Data](./specs/data.md) — sources, cleaning, and calibration.
@@ -141,7 +143,7 @@ Build one block at a time, in the order they are listed (Block 13 goes between 5
 - **Goal:** parallel CPU core and Monte Carlo report. First use finished.
 - **Depends on:** 5, 13
 - **Context:** `specs/state.md`, `specs/compute.md`, `specs/monte_carlo.md`
-- **Files:** `pitwall/core_numba.py`, `pitwall/monte_carlo.py`, `main.py`, `tests/test_numba.py`, `tests/test_monte_carlo.py`, `reports/timings.md`, `reports/validation.md`
+- **Files:** `pitwall/core_numba.py`, `pitwall/monte_carlo.py`, `pitwall/calibration.py`, `pitwall/io/jolpica_source.py`, `pitwall/io/files.py`, `main.py`, `tests/test_numba.py`, `tests/test_monte_carlo.py`, `tests/test_track.py`, `reports/timings.md`, `reports/validation.md`
 - **Done when:** N1 to N3 and M1 to M3.
 - **Parallel subtasks (optional):** none
 
@@ -158,7 +160,7 @@ Build one block at a time, in the order they are listed (Block 13 goes between 5
 - **Depends on:** 6
 - **Context:** `specs/state.md`, `specs/policies.md`, `specs/engines.md`
 - **Files:** `pitwall/policies.py`, `pitwall/engines/__init__.py`, `pitwall/engines/rollout.py`, `pitwall/engines/compare.py`, `main.py`, `tests/test_policies.py`, `tests/test_rollout.py`, `tests/test_compare.py`, `reports/engines.md`
-- **Done when:** P1 to P3 and X1 to X4.
+- **Done when:** P1 to P3 and X1 to X4, and M3 repeated with the base policy instead of the provisional strategy.
 - **Parallel subtasks (optional):** none
 
 ### Block 9 — Neural network engines
