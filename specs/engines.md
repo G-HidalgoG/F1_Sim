@@ -12,6 +12,10 @@ decide(state, car, model, time_limit, seed) -> recommendation
 
 An action after which the two-compound rule can no longer be met is not considered.
 
+`decide` also accepts an optional `objective`, a function of the result and the car that gives one value per scenario. By default it is the $G$ of the next section; X1 uses the race time instead.
+
+What the engine believes is its own. It has 50 tables for the rivals, drawn as those of `specs/policies.md` but with its own fixed seed, and it draws which one each rival follows in every scenario. Our car follows the table with the mean parameters. The engine receives the state without the noise of each car (`r`), which nobody sees on the pitwall, and starts it from 0.
+
 ## Objective
 
 Maximize the mean of
@@ -47,6 +51,8 @@ $G$ takes few values, so the selection works with means of blocks of scenarios.
 
 If there is not enough time for the computed $N$, use as many as fit and warn that the guarantee does not hold.
 
+M1 and M2 have the same limits: the time, and 4,000 scenarios per action. In the comparison the scenarios are the limit that acts, so the result does not depend on the speed of the machine. When M2 asks for more, it warns as with the time. Scenarios are added 2,000 at a time, so a decision of M2 uses 2,000 or 4,000 per action and not the exact $N$ of step 4: unless a limit acts, they are never fewer than $N$ asks for. $S$ in step 5 is that of the first stage, the one that decided $N$.
+
 ### M3: network as value
 
 Simulate $m$ laps and let the network estimate the rest.
@@ -68,23 +74,29 @@ The search is over sequences of actions, not over states, because the next state
 
 ## How they are compared
 
-1. A fixed collection of starting states, taken from simulated races; real ones are added in Block 11.
+1. A fixed collection of starting states, taken from simulated races where every car follows its policy, ours the base one: 160 per circuit, at the start of lap 2 and after 1/4, 1/2, and 3/4 of the race, with the cars taking turns. Races where our car has already retired are skipped. Real states are added in Block 11.
 2. From each one, the engine plays the race to the end, deciding on every lap. Rivals and randomness are the same for all engines.
 3. Same compute time per decision.
 4. Report the mean of $G$ minus that of M0, with its interval, and the time per decision.
 5. Repeat M2 against M0 with two other realities, while the engine keeps believing the calibrated model. An engine that only wins when its model is perfect is no use on the pitwall.
    - **Easy traffic:** no traffic loss, and the midpoint of overtaking 2 errors lower. If the advantage disappears here, it is reported as depending on the traffic model, which is known to hold cars too close together.
    - **Wider errors:** noise and errors of the parameters 1.28 times larger, which is what turns a normal interval that covers 80% into one that covers 90%.
+
+   In both, the races start from the same states and the rivals follow the same tables as in the calibrated reality. The spread of the duration of the stops is not widened.
 6. The number of races and the time per decision are set with a trial that is not part of the result, before seeing any comparison.
 
-The seed of the race that acts as reality and the one the engine uses to simulate are different. If they match, the engine sees the future. Reality draws its own parameters and the plans of the rivals with its seed, and the engine does not know them.
+The seed of the race that acts as reality and the one the engine uses to simulate are different. If they match, the engine sees the future. The 50 tables of the rivals have a fixed seed and are the same in every race. The seed of the race draws its parameters and which of those tables each rival follows. The engine knows neither the parameters, nor the tables, nor who follows each one: it draws its own. The seed of a race is between 0 and 2^32 - 2, and that of an engine is always above, and different in each race.
+
+## Result of Block 14
+
+M2 gains 0.65 points per race over M0 (95% interval: 0.34 to 0.95) in 320 races of Hungary and Spielberg. With easy traffic the advantage disappears (-0.01, from -0.20 to 0.19), so it depends on the traffic model. With wider errors, 0.32 is left (0.02 to 0.61). M2 is not shown to be better than M1 (0.04, from -0.04 to 0.12). Details in `reports/engines.md`.
 
 ## Tests
 
 - **X1.** Without rivals and with time as the objective, M1 with large $N$ is no worse than the optimal table.
 - **X2.** With two actions of equal value, M2 departs from the base at most with the set frequency.
 - **X3.** With the same scenarios, the variance of the difference is smaller than with independent scenarios. The ratio is reported.
-- **X4.** The engine and reality do not share random numbers.
+- **X4.** The engine and reality do not share random numbers. The engine does not know the table each rival follows, the parameters drawn for the race, or the noise of the cars: if they change, it receives exactly the same in its first decision, and none of its tables is one of the real ones.
 - **X5.** The network predicts better than the frequencies by position and lap, on races it has not seen.
 - **X6.** Report of the difference between $Q$ of M3 and M2, by race phase.
 - **X7.** In a small case with a known solution, where two coordinated decisions are needed, M5 finds it.

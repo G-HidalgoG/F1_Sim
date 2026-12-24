@@ -1,12 +1,15 @@
 """Entry point. `data` downloads a race once, stores it, and builds its lap table, or downloads the
 results and neutralizations of several seasons. `calibrate` fits the parameters of a circuit on them
-and writes them in `configs/`. `race` simulates full races of a calibrated circuit."""
+and writes them in `configs/`. `race` simulates full races of a calibrated circuit. `compare` plays
+races with the decision engines, or shows one of them lap by lap."""
 
 import argparse
 
+import numpy as np
 import pandas as pd
 
 from pitwall import calibration, monte_carlo
+from pitwall.engines import compare, rollout
 from pitwall.io import files, jolpica_source, openf1_source
 
 YEAR = 2026
@@ -29,6 +32,8 @@ SEASONS = (2023, 2024, 2025, 2026)  # the first one is the first of OpenF1
 # What a neutralization does is measured in the dry races of 2026 that had a safety car and no red
 # flag, and in the calibrated ones, which had virtual safety cars.
 SAFETY_CAR_RACES = ("baku", "las_vegas", "miami", "shanghai", "silverstone", "spa", "suzuka")
+
+RACES = 160  # that each engine plays in a comparison, set with a trial (reports/engines.md)
 
 # Madring is out: the pattern of its hard tyres is not explained.
 CALIBRATED = ("hungaroring", "spielberg")
@@ -60,7 +65,11 @@ def main():
         action="store_true",
         help="compare the stops with the real ones, always with 200 races",
     )
+    add_compare(commands)
     args = parser.parse_args()
+    if args.command == "compare":
+        run_compare(args, parser)
+        return
     if args.command == "race" and args.N < 1:
         parser.error("-N must be at least 1")
     if args.command == "race" and min(args.seed, args.scenario or 0) < 0:
@@ -77,6 +86,25 @@ def main():
         run_stops(args.circuit, args.seed)
     else:
         run_race(args.circuit, args.seed, args.N, args.scenario)
+
+
+def add_compare(commands):
+    parser = commands.add_parser("compare", help="play races with the decision engines")
+    parser.add_argument("--circuit", choices=CALIBRATED, required=True)
+    parser.add_argument("--seed", type=int, default=0, help="of the races that are played")
+    parser.add_argument("--time", type=float, default=5.0, help="limit per decision, in seconds")
+    parser.add_argument("--reality", choices=compare.REALITIES, default="calibrated")
+    how = parser.add_mutually_exclusive_group()
+    how.add_argument("--car", type=int, help="show one race of this car, lap by lap")
+    how.add_argument(
+        "--checks", action="store_true", help="X3 and X8: what the choice of M2 depends on"
+    )
+    parser.add_argument("--scenario", type=int, default=0, help="with --car, number of the race")
+    parser.add_argument("--races", type=int, default=RACES, help="to compare the engines")
+    others = [name for name in rollout.ENGINES if name != "M0"]
+    parser.add_argument(
+        "--engines", nargs="+", choices=others, default=others, help="to compare with M0"
+    )
 
 
 def run_data(circuit, refresh):
@@ -223,6 +251,101 @@ def run_stops(circuit, seed):
     for option, races in simulated.items():
         found = races.describe(percentiles=[0.025, 0.975]).loc[["count", "mean", "std", "2.5%", "97.5%"]]
         print(f"\nwith {option}:", found.round(3).to_string(), sep="\n")
+
+
+def run_compare(args, parser):
+    if not 0 <= args.seed <= compare.LAST_SEED or args.scenario < 0:
+        parser.error("--seed must be between 0 and 2**32 - 2, and --scenario cannot be negative")
+    if args.races < compare.PHASES * 2:
+        parser.error(f"--races must be at least {compare.PHASES * 2}")
+    if args.checks and args.reality != "calibrated":
+        parser.error("--checks does not play races, so it cannot be used with another --reality")
+    race, _ = load_race(args.circuit)
+    print(f"{YEAR}_{args.circuit}: {race.laps} laps, seed {args.seed}, reality: {args.reality}")
+    if args.car is not None:
+        cars = list(race.places.index)
+        if args.car not in cars:
+            parser.error(f"--car must be one of {cars}")
+        show_decisions(race, cars.index(args.car), args)
+    elif args.checks:
+        show_checks(race, args.seed, args.time)
+    else:
+        show_comparison(race, args)
+
+
+def show_decisions(race, car, args):
+    """One race with M2 and with the base policy, against the same rivals and the same randomness."""
+    state, reality = compare.make_reality(race, args.seed, args.scenario, args.reality)
+    if not state.alive[0, car]:
+        print("The car retires on the first lap of this race: try another --scenario")
+        return
+    tables = rollout.believed_tables(race.config, race.laps)
+    model = rollout.Model(race.config, race.laps, car, tables)
+    engine_seed = compare.seed_of_engine(args.seed, args.scenario)
+    model.prepare(engine_seed)
+    rollout.two_stages(state, car, model, 0.0, engine_seed)  # to compile
+    played = {
+        name: compare.play(
+            state, car, reality, rollout.ENGINES[name], model, args.time, engine_seed
+        )
+        for name in ("M2", "M0")
+    }
+    print(f"Car {args.car}, race {args.scenario}, on the grid: {race.places.iloc[car]:.0f}\n")
+    print("Each row is the start of a lap. `M2` and `base` are what each one does in the same state.")
+    print("`gain` is what M2 expects over the base, in points, and `best other` the best of the actions")
+    print("other than the base, with its gain, also when it is not followed. The last columns are the")
+    print("same race with the base policy alone.\n")
+    print(compare.decision_table(played).to_string(index=False))
+    told = list(played["M2"][1]["recommendation"])
+    seconds = np.array([r.seconds for r in told])
+    print(f"\nTime per decision: mean {seconds.mean():.2f} s, 95% {np.quantile(seconds, 0.95):.2f} s")
+    print("Decisions with fewer scenarios than M2 asked for:", sum(not r.enough for r in told))
+    old = sum(r.past_oldest for r in told)
+    print("Recommendations that lead to tyres older than any in the data, on a green track:", old)
+    for name, (result, laps) in played.items():
+        end = f"position {result.position[0, car]}"
+        if not result.finished[0, car]:
+            end += " (retired)"
+        value, stops = rollout.race_value(result, car)[0], compare.stops_of(laps)
+        print(f"{name}: {end}, value {value:.1f}, stops: {', '.join(stops) or 'none'}")
+
+
+def show_comparison(race, args):
+    starts = compare.make_starts(race, args.seed, args.races)
+    engines = ["M0", *(name for name in rollout.ENGINES if name in args.engines)]
+    races = compare.compare(race, starts, args.reality, engines, args.seed, args.time)
+    print(f"{len(starts)} races for each engine, up to {rollout.MOST * rollout.BLOCK} scenarios\n")
+    print("Value of the final position minus that of M0, with its 95% interval:")
+    print(compare.advantages(races).round(3).to_string(index=False))
+    print("\nFinal position minus that of M0 (negative is better):")
+    places = compare.advantages(races, "position").query("first_lap == 'all'")
+    print(places.drop(columns=["better", "worse"]).round(3).to_string(index=False))
+    if len(engines) > 2:
+        print("\nM2 minus M1:")
+        some = races[races["engine"] != "M0"]
+        print(compare.advantages(some, reference="M1").round(3).to_string(index=False))
+    print("\nPer decision:")
+    print(compare.times_of(races).round(3).to_string())
+
+
+def show_checks(race, seed, time_limit):
+    tables, models = rollout.believed_tables(race.config, race.laps), {}
+
+    def model_of(car):
+        if car not in models:
+            models[car] = rollout.Model(race.config, race.laps, car, tables)
+        return models[car]
+
+    starts = compare.make_starts(race, seed, 20)
+    ratios = compare.variance_ratios(starts, model_of, seed)
+    ratios = ratios.groupby("first_lap")[["same", "independent"]].mean()
+    ratios["ratio"] = ratios["same"] / ratios["independent"]
+    print("\nX3, variance of the difference between stopping and continuing, by block of scenarios:")
+    print(ratios.round(4).to_string())
+    changes = compare.calibration_changes(race, starts, model_of, seed, time_limit)
+    print("\nX8, decisions of M2 that change when it takes one draw of the parameters as exact:")
+    print(changes.groupby("first_lap")[["other_stop", "other_compound"]].mean().round(3).to_string())
+    print("All:", changes[["other_stop", "other_compound"]].mean().round(3).to_dict())
 
 
 def run_validation(circuit, seed, n):

@@ -58,6 +58,8 @@ Keep one thin entry point: `main.py`.
 
 `python main.py race --circuit <circuit>` simulates `-N` races from the real grid with the file of the circuit and prints, per car, the probability of each position, the means with their error, and the stops. The cars without clean laps in that race are not in the file and do not race. `--scenario <number>` prints every lap of one race instead, and `--validate` compares with the real result, with the pace of the cars from the other stored races (`specs/monte_carlo.md`). `--stops` compares the stops with those of the real race (P4), with 200 races (`specs/policies.md`). `--seed` changes the random numbers. It needs the stored races and the seasons.
 
+`python main.py compare --circuit <circuit>` compares the engines M1 and M2 with the base policy, M0, in 160 simulated races, and prints the difference of the mean value with its interval, the same in places, M2 against M1, and the time per decision (`specs/engines.md`). `--reality easy_traffic` and `--reality wider_errors` change what really happens, but not what the engine believes. `--car <number>` prints instead one race lap by lap with M2, next to the same race with the base policy; `--scenario <number>` chooses the race. `--checks` prints X3 and X8. `--races`, `--engines`, and `--time` change the number of races, the engines, and the time limit per decision. `--seed`, between 0 and 2^32 - 2, changes the races. It needs the same data as `race`.
+
 Specs, one per area. Open only the ones the block asks for:
 - [State](./specs/state.md) — common contract: state, actions, interface, and randomness. It prevails over the others.
 - [Data](./specs/data.md) — sources, cleaning, and calibration.
