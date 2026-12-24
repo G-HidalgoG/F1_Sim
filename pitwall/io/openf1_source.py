@@ -55,8 +55,34 @@ def load_race_control(session_key: int) -> pd.DataFrame:
     return _get("race_control", {"session_key": session_key}, [*columns, "message"])
 
 
-def _get(endpoint: str, params: dict, columns: list[str]) -> pd.DataFrame:
+def load_season_sessions(year: int) -> pd.DataFrame:
+    """Races held in a season, and whether each one had a red flag or was run on wet tyres."""
+    races = _get("sessions", {"year": year, "session_name": "Race"}, None)
+    races = races[~races["is_cancelled"].astype(bool)] if "is_cancelled" in races else races
+    races = races[["year", "session_key", "date_start"]].reset_index(drop=True)
+    # Some messages of a red flag have no `flag`, and the API does not search inside a text.
+    keys = {"session_key>": races["session_key"].min(), "session_key<": races["session_key"].max()}
+    searches = {"red_flag": [("race_control", {"flag": "RED"})], "wet": []}
+    searches["red_flag"] += [("race_control", {"message": "RED FLAG - RACE SUSPENDED"})]
+    searches["wet"] += [("stints", {"compound": name}) for name in ("INTERMEDIATE", "WET")]
+    for name, queries in searches.items():
+        found = [_get(endpoint, query | keys, ["session_key"]) for endpoint, query in queries]
+        races[name] = races["session_key"].isin(pd.concat(found)["session_key"])
+    return races
+
+
+def load_season_neutralizations(year: int) -> pd.DataFrame:
+    """Messages about safety cars of every session of a season."""
+    query = {"category": "SafetyCar", "date>": f"{year}-01-01", "date<": f"{year}-12-31T23:59:59"}
+    return _get("race_control", query, ["session_key", "date", "lap_number", "message"])
+
+
+def _get(endpoint: str, params: dict, columns: list[str] | None) -> pd.DataFrame:
+    """Rows of a query, with every column if none is given. No rows is a 404 in this API."""
     time.sleep(_PAUSE_S)
     response = requests.get(f"{_URL}/{endpoint}", params=params, timeout=_TIMEOUT_S)
+    if response.status_code == 404 and columns:
+        return pd.DataFrame(columns=columns)
     response.raise_for_status()
-    return pd.DataFrame(response.json())[columns]
+    rows = pd.DataFrame(response.json())
+    return rows if columns is None else rows[columns]

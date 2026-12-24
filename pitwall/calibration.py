@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
-from scipy import linalg, optimize
+from scipy import linalg, optimize, special, stats
 
 from pitwall import rng
 from pitwall.car import normal_quantile
@@ -16,6 +16,12 @@ NEAR_ON_TRACK_S = 8.0  # assumption: cars this close meet a neutralization at th
 LAPS_FOR_NOISE = 10  # assumption: with fewer clean laps, a car takes the noise of all of them
 LANE_ROUNDING_S = 0.05  # half of the last digit of the rounded pit lane times
 START_MARGIN_S = 0.5  # `date_start` is off by up to 0.45 s
+TRAFFIC_REACH_S = CLEAN_GAP_S  # assumption: the data do not tell it, and clean laps end there
+BLOCKED_GAP_S = 1.0  # assumption: a car this close at the end of a lap may have been held up
+PAIR_GAP_S = 8.0  # assumption: pairs of cars further apart say nothing about traffic
+UNUSUAL_S = 3.0  # assumption: a lap this far from the expected one had some other problem
+MIN_STOPS = 3  # assumption: a race with fewer stops of a kind does not give its typical loss
+STATUS_AGES = 5  # ages 0 to 4 in the table of track changes; the last holds for the older ones
 
 GREEN, YELLOW, VSC, SAFETY_CAR = "green", "yellow", "vsc", "safety_car"
 UNKNOWN = "unknown"  # the lap has no start date, so messages cannot be placed in it
@@ -142,12 +148,13 @@ def check_positions(
     return both[both["position_H"] != both["position_jolpica"]].reset_index(drop=True)
 
 
-def fit_pace(table: pd.DataFrame, wear: bool = True) -> PaceFit:
+def fit_pace(table: pd.DataFrame, wear: bool = True, compounds=COMPOUNDS) -> PaceFit:
     """Two least squares fits on the clean laps of one race, with all the cars together.
 
     The first gives compounds and wear, with one effect per lap instead of the fuel line, so that
     what happens to every car on the same lap does not end up in the tyres. With those fixed, the
     second gives the base pace of each car and the fuel line. `wear=False` leaves out degradation.
+    It is an error if one of the `compounds` has no clean laps to compare.
 
     The errors come from how much the stints differ. The residuals of a car with a single stint add
     up to zero and say nothing about it, so its part comes from the noise model instead.
@@ -156,7 +163,7 @@ def fit_pace(table: pd.DataFrame, wear: bool = True) -> PaceFit:
     would have to be passed around and the algebra would be harder to follow.
     """
     laps = table.assign(stint=stint_number(table))[table["clean"]]
-    design = pace_design(laps, wear)
+    design = pace_design(laps, wear, compounds)
     tyres = [name for name in design if name.startswith(("pace_", "wear_"))]
     rest = [name for name in design if name not in tyres]
     Z, S, y = design[tyres].to_numpy(), design[rest].to_numpy(), laps["lap_time_s"].to_numpy()
@@ -185,13 +192,13 @@ def fit_pace(table: pd.DataFrame, wear: bool = True) -> PaceFit:
     covariance = contributions.T @ contributions + from_noise @ of_single @ from_noise.T
 
     names = rest + tyres
-    used = design[names] != 0
+    present = design[names] != 0
     parameters = pd.DataFrame(
         {
             "value": np.concatenate([solve_rest @ y, solve_tyres @ y]),
             "error": np.sqrt(np.diag(covariance)),
-            "laps": used.sum(),
-            "stints": used.groupby(group).any().sum(),
+            "laps": present.sum(),
+            "stints": present.groupby(group).any().sum(),
         },
         index=names,
     )
@@ -251,20 +258,24 @@ def stint_number(table):
     return table.sort_values("lap").groupby("car")["pit_exit"].cumsum()
 
 
-def pace_design(laps, wear=True):
-    """One column per parameter, with the signs of `car.lap_time`: `fuel` is subtracted."""
+def pace_design(laps, wear=True, compounds=COMPOUNDS):
+    """One column per parameter, with the signs of `car.lap_time`: `fuel` is subtracted.
+
+    The first of `compounds` is the reference of the others.
+    """
     columns = {f"base_{car}": laps["car"] == car for car in sorted(laps["car"].unique())}
     columns["fuel"] = -laps["lap"]
-    for compound in COMPOUNDS[1:]:
+    for compound in compounds[1:]:
         columns[f"pace_{compound}"] = laps["compound"] == compound
-    for compound in COMPOUNDS if wear else ():
+    for compound in compounds if wear else ():
         columns[f"wear_{compound}"] = laps["tyre_age"] * (laps["compound"] == compound)
     return pd.DataFrame(columns).astype(float)
 
 
 def expected_times(laps: pd.DataFrame, value: pd.Series) -> pd.Series:
-    """Lap time on a clear green track, missing in cars out of the fit and laps without a tyre."""
-    known = laps["compound"].isin(COMPOUNDS) & ("base_" + laps["car"].astype(str)).isin(value.index)
+    """Lap time on a clear green track, missing in cars and compounds out of the fit."""
+    fitted = [c for c in COMPOUNDS if f"wear_{c}" in value.index] or COMPOUNDS
+    known = laps["compound"].isin(fitted) & ("base_" + laps["car"].astype(str)).isin(value.index)
     design = pace_design(laps[known]).reindex(columns=value.index, fill_value=0.0)
     return (design @ value).reindex(laps.index)
 
@@ -295,10 +306,15 @@ def pit_losses(
     return stops
 
 
-def vsc_losses(
-    table: pd.DataFrame, pit_stops: pd.DataFrame, race_control: pd.DataFrame, fit: PaceFit
+def neutralized_losses(
+    table: pd.DataFrame,
+    pit_stops: pd.DataFrame,
+    race_control: pd.DataFrame,
+    fit: PaceFit,
+    status: str,
 ) -> pd.DataFrame:
-    """What each stop made entirely under a VSC loses against the cars that were near it and did not stop.
+    """What each stop made entirely under a VSC, or a safety car, loses against the cars that were
+    near it and did not stop.
 
     Those cars also slow down, at the same time and place, so the difference is only the stop.
     """
@@ -312,13 +328,16 @@ def vsc_losses(
 
     left = _dates(pit_stops["date"])  # the source gives the time of the pit exit
     entered = left - pd.to_timedelta(pit_stops["lane_duration"], unit="s")
-    vsc = track_intervals(race_control).query("status == @VSC")
+    neutralized = track_intervals(race_control).query("status == @status")
     during = pd.Series(False, pit_stops.index)
-    for interval in vsc.itertuples():
+    for interval in neutralized.itertuples():
         during |= (entered >= interval.start) & (left <= interval.end)
     rows = []
     for stop in pit_stops[during & ~_serves_penalty(pit_stops, race_control)].itertuples():
-        mine = laps[(laps["car"] == stop.driver_number) & (laps["lap"] == stop.lap_number)].iloc[0]
+        mine = laps[(laps["car"] == stop.driver_number) & (laps["lap"] == stop.lap_number)]
+        if mine.empty:  # it retired in the pits
+            continue
+        mine = mine.iloc[0]
         near = stays[(stays["start_s"] - mine["start_s"]).abs() < NEAR_ON_TRACK_S]
         loss = mine["two_laps_s"] - near["two_laps_s"].mean()
         rows.append((mine["car"], mine["lap"], loss, len(near)))
@@ -414,12 +433,319 @@ def _serves_penalty(pit_stops, race_control):
     return served
 
 
-def calibrate(race: str, table: pd.DataFrame, raw: dict[str, pd.DataFrame]):
+def safety_car_effect(reference: dict) -> dict:
+    """What a neutralization does to the pace, the gaps, and the loss of a stop, relative to the green
+    laps of the same race. `reference` holds the lap table and the raw tables of each race.
+
+    `loss` is, per race, the median loss under the safety car over that of the green stops.
+    """
+    losses, laps, gaps, slowed = {}, {}, [], []
+    for race, (table, raw) in reference.items():
+        clean = table.loc[table["clean"], "compound"]
+        fit = fit_pace(table, compounds=[c for c in COMPOUNDS if (clean == c).any()])
+        sources = (table, raw["pit_stops"], raw["race_control"], fit)
+        stops, slow = pit_losses(*sources), neutralized_losses(*sources, SAFETY_CAR)
+        green = stops.loc[stops["green"], "loss_s"]
+        if min(len(green), len(slow)) >= MIN_STOPS:
+            losses[race] = (slow["loss_s"].median() / green.median(), len(slow))
+        whole, slowdowns = _neutralized_laps(table, raw, fit)
+        slowed += slowdowns
+        if len(whole):
+            laps[race] = (whole["ratio"].median(), len(whole))
+            gaps.append(whole.assign(race=race))
+    columns = ["ratio", "data"]
+    return {
+        "races": list(reference),
+        "loss": pd.DataFrame.from_dict(losses, "index", columns=columns),
+        "lap": pd.DataFrame.from_dict(laps, "index", columns=columns),
+        "gaps": pd.concat(gaps).dropna(subset=["gap_before", "gap_after"]),
+        "vsc": pd.DataFrame(slowed, columns=["duration_s", "excess_s"]).dropna(),
+    }
+
+
+def _neutralized_laps(table, raw, fit):
+    """Laps run entirely behind the safety car, with their time over the expected one and the gap to
+    the car ahead before and after; and, for each VSC, its duration and what it cost to a car.
+
+    A VSC is shorter than two laps, so its slowdown comes from the laps it touches. The gaps are
+    only those of cars on the lead lap: the others cannot close on a car a lap ahead of them.
+    """
+    laps = table.sort_values(["car", "lap"]).reset_index(drop=True)
+    source = raw["laps"].rename(columns={"driver_number": "car", "lap_number": "lap"})
+    laps = laps.merge(source[["car", "lap", "date_start"]], on=["car", "lap"], how="left")
+    laps["start"] = _dates(laps["date_start"])
+    laps["end"] = laps["start"] + pd.to_timedelta(laps["lap_time_s"], unit="s")
+    laps["expected"] = expected_times(laps, fit.parameters["value"])
+    laps["ratio"] = laps["lap_time_s"] / laps["expected"]
+    laps["pits"] = laps["pit_entry"] | laps["pit_exit"]
+    laps["H_start"] = laps.groupby("car")["H"].shift(1)
+    ordered = laps[laps["H_start"].notna() & laps["H"].notna()].sort_values(["lap", "H_start"])
+    ahead = ordered.groupby("lap")[["H_start", "H", "pits"]].shift(1)
+    behind = ordered["H_start"] - ordered.groupby("lap")["H_start"].transform("min")
+    use = ahead["pits"].eq(False) & ~ordered["pits"] & (behind < ordered["expected"].median())
+    use &= ordered["H"] > ahead["H"]
+    laps["gap_before"] = (ordered["H_start"] - ahead["H_start"]).where(use)
+    laps["gap_after"] = (ordered["H"] - ahead["H"]).where(use)
+
+    whole, slowdowns = [laps.iloc[:0]], []
+    for interval in track_intervals(raw["race_control"]).itertuples():
+        if interval.status == SAFETY_CAR:
+            inside = (laps["start"] >= interval.start) & (laps["end"] <= interval.end)
+            whole.append(laps[inside & ~laps["pits"] & laps["ratio"].notna()])
+        elif interval.status == VSC:
+            touched = laps[(laps["end"] > interval.start) & (laps["start"] < interval.end)]
+            excess = (touched["lap_time_s"] - touched["expected"]).mask(touched["pits"])
+            by_car = excess.groupby(touched["car"]).agg(lambda x: x.sum(skipna=False))
+            duration = (interval.end - interval.start).total_seconds()
+            slowdowns.append((duration, by_car.median()))
+    return pd.concat(whole)[["ratio", "gap_before", "gap_after"]], slowdowns
+
+
+def fit_closing(gaps: pd.DataFrame) -> pd.DataFrame:
+    """The gap that cars keep behind the safety car, and the fraction of the rest that a lap leaves.
+
+    It minimizes absolute errors, because a few cars take several laps to join the others. The
+    errors come from leaving out one race at a time.
+    """
+
+    def fit(data):
+        before, after = data["gap_before"].to_numpy(), data["gap_after"].to_numpy()
+
+        def error(x):
+            closed = np.where(before > x[0], x[0] + x[1] * (before - x[0]), before)
+            return np.abs(after - closed).sum()
+
+        starts = ([0.5, 0.3], [1.0, 0.3], [2.0, 0.3])
+        fits = [optimize.minimize(error, x, method="Nelder-Mead") for x in starts]
+        return min(fits, key=lambda result: result.fun).x
+
+    races = gaps["race"].unique()
+    without = np.array([fit(gaps[gaps["race"] != race]) for race in races])
+    index = ["short_gap", "kept"]
+    return pd.DataFrame({"value": fit(gaps), "error": _jackknife_error(without)}, index)
+
+
+def _jackknife_error(without):
+    """Error of an estimate from its values without each part of the data."""
+    n = len(without)
+    return np.sqrt((n - 1) / n * ((without - without.mean(axis=0)) ** 2).sum(axis=0))
+
+
+def vsc_lap_ratio(slowdowns: pd.DataFrame) -> tuple[float, float]:
+    """Lap time under a VSC over the green one, with its error, from what it costs while it lasts."""
+
+    def ratio(data):
+        return 1 / (1 - data["excess_s"].sum() / data["duration_s"].sum())
+
+    without = np.array([ratio(slowdowns.drop(index=i)) for i in slowdowns.index])
+    return ratio(slowdowns), _jackknife_error(without)
+
+
+def close_pairs(table: pd.DataFrame, results: pd.DataFrame, fit: PaceFit) -> pd.DataFrame:
+    """Each car and the one just ahead of it at the start of a lap, when both ran it normally.
+
+    `distance` is the gap at the start; `margin`, how much earlier it arrived than the car ahead,
+    negative if it stayed behind; and `expected`, what the margin would have been with its expected
+    time and nobody in the way.
+    """
+    laps = table.sort_values(["car", "lap"]).reset_index(drop=True)
+    source = laps.rename(columns={"car": "driver_number", "lap": "lap_number"})
+    normal = (laps["track_status"] == GREEN) & ~laps["pit_entry"] & ~laps["pit_exit"]
+    normal &= ~laps["tyre_doubtful"] & ~_is_being_lapped(source, results)
+    laps["normal"] = normal & ~_is_before_retirement(source, results)
+    laps["H_start"] = laps.groupby("car")["H"].shift(1)
+    laps["alone"] = laps["H_start"] + expected_times(laps, fit.parameters["value"])
+    laps = laps[laps["H_start"].notna() & laps["H"].notna()].sort_values(["lap", "H_start"])
+    ahead = laps.groupby("lap")[["car", "H", "H_start", "normal"]].shift(1)
+    pairs = pd.DataFrame(
+        {
+            "car": laps["car"],
+            "lap": laps["lap"],
+            "distance": laps["H_start"] - ahead["H_start"],
+            "margin": ahead["H"] - laps["H"],
+            "expected": ahead["H"] - laps["alone"],
+        }
+    )
+    pairs = pairs[laps["normal"] & ahead["normal"].eq(True)].dropna()
+    usual = (pairs["expected"] - pairs["margin"]).abs() < UNUSUAL_S
+    return pairs[usual & (pairs["distance"] < PAIR_GAP_S)].reset_index(drop=True)
+
+
+def fit_encounters(pairs: pd.DataFrame, reach: float = TRAFFIC_REACH_S):
+    """Traffic and overtaking together, by maximum likelihood: values, and their covariance.
+
+    A car that ends just behind another one hides how fast it was, so its lap only says that it was
+    not slower than that and, if it was faster, that it did not pass. The others give their pace.
+    The covariance groups the laps by car. The spread and the noise are fitted as logarithms.
+
+    It is longer than 45 lines because the likelihood is used for the fit and for its errors, and
+    shares the data with both.
+    """
+    margin, expected = pairs["margin"].to_numpy(), pairs["expected"].to_numpy()
+    near = np.clip(1 - pairs["distance"].to_numpy() / reach, 0, None) ** 2
+    passes, held = margin > 0, (margin <= 0) & (margin >= -BLOCKED_GAP_S)
+    nodes, weights = np.polynomial.legendre.leggauss(40)
+    faster, weights = UNUSUAL_S * (nodes + 1), UNUSUAL_S * weights  # margins from 0 to 6 s
+
+    def log_likelihood(x):
+        loss, midpoint, spread, noise = x[0], x[1], *np.exp(np.clip(x[2:], -5, 3))
+        alone = expected - loss * near
+        total = stats.norm.logpdf(alone - margin, 0, noise)
+        total[passes] += special.log_expit((margin[passes] - midpoint) / spread)
+        density = stats.norm.pdf(alone[held][:, None] - faster, 0, noise)
+        passed = (density * special.expit((faster - midpoint) / spread)) @ weights
+        arrives = special.ndtr((alone[held] + BLOCKED_GAP_S) / noise)
+        total[held] = np.log(np.maximum(arrives - passed, 1e-12))
+        return total
+
+    start = [0.3, 1.0, -1.0, -0.6]
+    options = {"maxiter": 2000, "maxfev": 2000, "xatol": 1e-5, "fatol": 1e-7}
+    best = optimize.minimize(
+        lambda x: -log_likelihood(x).sum(), start, method="Nelder-Mead", options=options
+    ).x
+    step = 1e-3 * np.eye(4)
+    scores = np.array([log_likelihood(best + h) - log_likelihood(best - h) for h in step]) / 2e-3
+    minus = np.array(
+        [
+            [
+                sum(
+                    sign * log_likelihood(best + a + b).sum()
+                    for sign, a, b in ((1, h, k), (-1, h, -k), (-1, -h, k), (1, -h, -k))
+                )
+                for k in step
+            ]
+            for h in step
+        ]
+    )
+    # With so few passes that the spread ends at its limit, it has no curvature to invert.
+    curvature = np.linalg.pinv(-minus / 4e-6)
+    by_car = pd.DataFrame(scores.T).groupby(pairs["car"].to_numpy()).sum().to_numpy()
+    names = ["loss", "midpoint", "log_spread", "log_noise"]
+    covariance = pd.DataFrame(curvature @ (by_car.T @ by_car) @ curvature, names, names)
+    return pd.Series(best, names), covariance
+
+
+def held_gaps(pairs: pd.DataFrame) -> pd.Series:
+    """Gap at the end of the lap of the cars that were expected to pass and did not."""
+    held = pairs[(pairs["expected"] > 0) & (pairs["margin"] <= 0)]
+    return -held["margin"]
+
+
+def season_laps(history: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """Track status at the start of each lap of the dry races without a red flag, one row per lap.
+
+    `before` is the status of the previous lap and `age`, the laps spent in it. A neutralization
+    counts from the lap after its message until the lap in which it ends, so one that does not
+    cover the start of any lap does not appear. `running` are the cars that start the lap and
+    `retired`, those that do not finish it.
+    """
+    sessions = history["sessions"].assign(date=_dates(history["sessions"]["date_start"]))
+    sessions = sessions[~sessions["red_flag"] & ~sessions["wet"]].sort_values("date")
+    results = history["results"].assign(day=_dates(history["results"]["date"]))
+    results = results[results["position_text"] != "W"]  # they did not start
+    days = results[["day"]].drop_duplicates().sort_values("day")
+    # The date of a race may be that of the day before in the other source, for the time zone.
+    limit = pd.Timedelta(days=2)
+    sessions = pd.merge_asof(
+        sessions, days, left_on="date", right_on="day", tolerance=limit, direction="nearest"
+    )
+    rows = []
+    for session in sessions.itertuples():
+        cars = results[results["day"] == session.day]
+        messages = history["neutralizations"].query("session_key == @session.session_key")
+        rows += _race_laps(session, cars, messages.sort_values("date"))
+    return pd.DataFrame(
+        rows, columns=["year", "race", "lap", "before", "age", "status", "running", "retired"]
+    )
+
+
+def _race_laps(session, cars, messages):
+    laps = int(cars["laps"].max())
+    status = np.zeros(laps + 2, dtype=int)
+    current, since = 0, 0
+    for message in messages.itertuples():
+        deployed = "DEPLOYED" in message.message
+        if not (deployed or "ENDING" in message.message or "IN THIS LAP" in message.message):
+            continue
+        lap = int(message.lap_number)
+        status[since + 1 : lap + 1] = current
+        virtual = "VSC" in message.message or "VIRTUAL" in message.message
+        current, since = (1 if virtual else 2) if deployed else 0, lap
+    status[since + 1 :] = current
+
+    done = cars["laps"].to_numpy()
+    out = cars["position_text"].to_numpy() == "R"
+    rows, age = [], 0
+    for lap in range(1, laps + 1):
+        running = int((done >= lap).sum() + (out & (done == lap - 1)).sum())
+        retired = int((out & (done == lap - 1)).sum())
+        row = (session.year, session.session_key, lap, status[lap - 1], age, status[lap])
+        rows.append((*row, running, retired))
+        age = age + 1 if status[lap] == status[lap - 1] else 1
+    return rows
+
+
+def season_rates(laps: pd.DataFrame, recent: pd.DataFrame) -> dict:
+    """Probabilities of the neutralizations and of a retirement, each with its error and data.
+
+    `recent` are the laps of the current season. In it, there are more virtual safety cars and
+    retirements than before, so how often they happen comes only from it.
+    """
+
+    def rate(times, chances):
+        # With no case, or nothing else, the error is that of one case.
+        p = np.clip(times / chances, 1 / (chances + 1), chances / (chances + 1))
+        error = float(np.sqrt(p * (1 - p) / chances))
+        return {"value": _round(times / chances), "error": _round(error), "chances": int(chances)}
+
+    def change(data, before, new, first, last=np.inf):
+        data = data[(data["before"] == before) & data["age"].between(first, last)]
+        return rate((data["status"] == new).sum(), len(data))
+
+    ends = {f"after_{age}_laps": change(laps, 2, 0, age, age) for age in (1, 2, 3)}
+    ends["later"] = change(laps, 2, 0, 4)
+    return {
+        "green_to_vsc": change(recent, 0, 1, 1),
+        "green_to_safety_car": {
+            "first_lap": change(laps, 0, 2, 1, 1),
+            "later": change(laps, 0, 2, 2),
+        },
+        "vsc_to_green": {"after_1_lap": change(laps, 1, 0, 1, 1), "later": change(laps, 1, 0, 2)},
+        "vsc_to_safety_car": change(laps, 1, 2, 1),
+        "safety_car_to_green": ends,
+        "retirement": rate(recent["retired"].sum(), recent["running"].sum()),
+    }
+
+
+def status_changes(rates: dict) -> np.ndarray:
+    """Table of `track.next_status`, (3, STATUS_AGES, 3), or (N, 3, STATUS_AGES, 3) if each value of
+    `rates` is an array with one per scenario. The first lap of a race is always green."""
+    ages = range(1, STATUS_AGES)
+    start = rates["green_to_safety_car"]
+    end = rates["safety_car_to_green"]
+    size = np.shape(rates["green_to_vsc"])
+    table = np.zeros((*size, 3, STATUS_AGES, 3))
+    for age in ages:
+        table[..., 0, age, 1] = rates["green_to_vsc"]
+        table[..., 0, age, 2] = start["first_lap"] if age == 1 else start["later"]
+        table[..., 1, age, 0] = rates["vsc_to_green"]["after_1_lap" if age == 1 else "later"]
+        table[..., 1, age, 2] = rates["vsc_to_safety_car"]
+        table[..., 2, age, 0] = end[f"after_{age}_laps" if age <= 3 else "later"]
+    for status in range(3):
+        left = table[..., status, :, :].sum(axis=-1)
+        # Drawn with their errors, two probabilities could add up to more than 1.
+        table[..., status, :, :] /= np.maximum(left, 1)[..., None]
+        table[..., status, :, status] = 1 - np.minimum(left, 1)
+    return table
+
+
+def calibrate(race: str, table: pd.DataFrame, raw: dict, effect: dict, seasons: pd.DataFrame):
     """Content of the file of the circuit, with the fit and the stops it comes from: all of them,
-    and those under a VSC."""
+    and those under a VSC. `effect` is what a neutralization does, from `safety_car_effect`, and
+    `seasons` tells how often things happen, from `season_laps`: both are the same for all circuits."""
     fit = fit_pace(table)
     stops = pit_losses(table, raw["pit_stops"], raw["race_control"], fit)
-    vsc = vsc_losses(table, raw["pit_stops"], raw["race_control"], fit)
+    vsc = neutralized_losses(table, raw["pit_stops"], raw["race_control"], fit, VSC)
     lane_s = stops.loc[~stops["penalty"], "lane_s"]
     delay = {"unit": "s, except `spread`, without unit", "origin": "data", "stops": len(lane_s)}
     value, error = fit_delay(lane_s), delay_errors(lane_s)
@@ -427,7 +753,84 @@ def calibrate(race: str, table: pd.DataFrame, raw: dict[str, pd.DataFrame]):
         delay[name] = {"value": round(float(value[name]), 4), "error": round(float(error[name]), 4)}
     losses = {GREEN: stops.loc[stops["free"], "loss_s"], VSC: vsc["loss_s"]}
     config = circuit_parameters(race, table, fit, {"losses": losses, "delay": delay})
+    loss = config["pit_stop"]["typical_loss"]
+    loss[SAFETY_CAR] = _safety_car_loss(loss[GREEN], effect["loss"])
+    config |= race_section(table, close_pairs(table, raw["results"], fit), effect, seasons)
     return config, fit, stops, vsc
+
+
+def _mean_ratio(ratios):
+    """Mean over races, each one counting the same, with the error from how much they differ."""
+    values = ratios["ratio"]
+    error = values.std() / np.sqrt(len(values))
+    result = {"value": _round(values.mean()), "error": _round(error)}
+    return result | {"races": len(values), "data": int(ratios["data"].sum())}
+
+
+def _safety_car_loss(green, ratios):
+    """Green loss of the circuit times the ratio of other races, with the errors of both."""
+    ratio = _mean_ratio(ratios)
+    value = green["value"] * ratio["value"]
+    error = np.hypot(green["value"] * ratio["error"], green["error"] * ratio["value"])
+    return {"value": _round(value), "error": _round(error), "ratio_to_green": ratio}
+
+
+def race_section(table, pairs, effect: dict, seasons: pd.DataFrame) -> dict:
+    """Part of the file of the circuit about traffic, overtaking, neutralizations, and retirements.
+
+    It is longer than 45 lines because it shows that part of the layout of the file in one place.
+    """
+    found, covariance = fit_encounters(pairs)
+    error = pd.Series(np.sqrt(np.diag(covariance)), covariance.index)
+    spread = np.exp(found["log_spread"])
+    seconds = {"unit": "s", "origin": "data"}
+
+    def entry(value, its_error, **more):
+        return {"value": _round(value), "error": _round(its_error)} | more
+
+    held = held_gaps(pairs)
+    drawn = ["loss", "midpoint", "log_spread"]
+    correlation = (covariance / np.outer(error, error)).loc[drawn, drawn].to_numpy()
+    vsc = vsc_lap_ratio(effect["vsc"])
+    closing = fit_closing(effect["gaps"])
+    first, last = seasons["year"].min(), seasons["year"].max()
+    rates = season_rates(seasons, seasons[seasons["year"] == last])
+    probability = {"unit": "probability per lap", "origin": "data"}
+    return {
+        "reference_races": effect["races"],  # of what a neutralization does
+        "traffic": {
+            "loss": seconds | entry(found["loss"], error["loss"], pairs=len(pairs)),
+            "reach": {"unit": "s", "origin": "assumption", "value": TRAFFIC_REACH_S},
+        },
+        "overtaking": {
+            "midpoint": seconds
+            | entry(found["midpoint"], error["midpoint"], passes=int((pairs["margin"] > 0).sum())),
+            "spread": seconds | entry(spread, spread * error["log_spread"]),
+            "separation": seconds | {"value": _round(held.median()), "laps": len(held)},
+            "correlations": {
+                "names": ["traffic loss", "midpoint", "logarithm of spread"],
+                "lower_triangle": [
+                    [round(float(x), 3) for x in row[: i + 1]] for i, row in enumerate(correlation)
+                ],
+            },
+        },
+        "neutralized_laps": {
+            "green_lap": seconds
+            | {"value": _round(table.loc[table["clean"], "lap_time_s"].median())},
+            "ratio": {"unit": "fraction of the green lap time", "origin": "data"}
+            | {VSC: entry(*vsc, periods=len(effect["vsc"]))}
+            | {SAFETY_CAR: _mean_ratio(effect["lap"])},
+            "safety_car_gap": seconds | entry(*closing.loc["short_gap"], gaps=len(effect["gaps"])),
+            "safety_car_kept": {"unit": "fraction of the rest kept per lap", "origin": "data"}
+            | entry(*closing.loc["kept"], gaps=len(effect["gaps"])),
+        },
+        "neutralizations": probability
+        | {"seasons": f"{first} to {last}, dry races without a red flag"}
+        | {"only_last_season": ["green_to_vsc"]}
+        | {name: value for name, value in rates.items() if name != "retirement"},
+        "retirement": {"unit": "probability per car and lap", "origin": "data"}
+        | rates["retirement"],
+    }
 
 
 def circuit_parameters(race: str, table: pd.DataFrame, fit: PaceFit, stops: dict) -> dict:
@@ -484,8 +887,7 @@ def circuit_parameters(race: str, table: pd.DataFrame, fit: PaceFit, stops: dict
         },
         "pit_stop": {
             "typical_loss": seconds
-            | {status: loss(losses) for status, losses in stops["losses"].items()}
-            | {SAFETY_CAR: {"value": None, "note": "no safety car in this race"}},
+            | {status: loss(losses) for status, losses in stops["losses"].items()},
             "delay": stops["delay"],
         },
     }
@@ -495,7 +897,9 @@ def race_parameters(config: dict, laps: int, seed: int, scenarios) -> Parameters
     """Parameters to simulate a race, from the file of its circuit, drawn once per scenario.
 
     The cars are those of the file, in its order. The noise and the delay of the stops are taken as
-    exact. The loss under a safety car is missing if the file does not have it.
+    exact, and so is the separation between cars.
+
+    It is longer than 45 lines because every field of the core is matched with its entry here.
     """
     lap, stop = config["lap_time"], config["pit_stop"]
     names = lap["correlations"]["names"]
@@ -503,20 +907,26 @@ def race_parameters(config: dict, laps: int, seed: int, scenarios) -> Parameters
     entries = {f"base_{car}": lap["base"]["cars"][car] for car in cars} | {"fuel": lap["fuel"]}
     entries |= {f"pace_{name}": lap["compound_pace"][name] for name in COMPOUNDS[1:]}
     entries |= {f"wear_{name}": lap["wear"][name] for name in COMPOUNDS}
-    correlation = np.zeros((len(names), len(names)))
-    for i, row in enumerate(lap["correlations"]["lower_triangle"]):
-        correlation[i, : i + 1] = correlation[: i + 1, i] = row
+    of_pace, of_encounters = (
+        _full_matrix(part["correlations"]["lower_triangle"]) for part in (lap, config["overtaking"])
+    )
     statuses = [GREEN, VSC, SAFETY_CAR]
     entries |= {status: stop["typical_loss"][status] for status in statuses}
-    names = names + statuses
-    correlation = linalg.block_diag(correlation, np.eye(len(statuses)))
+    race, limits = _race_entries(config)
+    entries |= race
+    names = names + statuses + list(race)  # the first ones of `race` are those of the encounters
+    others = len(race) - len(of_encounters)
+    correlation = linalg.block_diag(of_pace, np.eye(len(statuses)), of_encounters, np.eye(others))
 
-    # A loss that is not known has no value, which becomes NaN, and no error.
     value = np.array([entries[name]["value"] for name in names], dtype=float)
     error = np.array([entries[name].get("error", 0.0) for name in names])
     drawn = draw_values(value, correlation * np.outer(error, error), seed, scenarios)
     drawn = pd.DataFrame(drawn, columns=names)
     drawn[f"pace_{COMPOUNDS[0]}"] = 0.0
+    for name, (lowest, highest) in limits.items():
+        drawn[name] = drawn[name].clip(lowest, highest)
+    green_lap = config["neutralized_laps"]["green_lap"]["value"]
+    neutral = drawn[["ratio_vsc", "ratio_safety_car"]].to_numpy() * green_lap
     return Parameters(
         laps=laps,
         base=drawn[[f"base_{car}" for car in cars]].to_numpy(),
@@ -529,7 +939,64 @@ def race_parameters(config: dict, laps: int, seed: int, scenarios) -> Parameters
         delay_median=stop["delay"]["median"]["value"],
         delay_spread=stop["delay"]["spread"]["value"],
         oldest_tyre=np.array([lap["oldest_tyre"][name] for name in COMPOUNDS]),
+        traffic_loss=drawn["traffic_loss"].to_numpy(),
+        traffic_reach=config["traffic"]["reach"]["value"],
+        separation=config["overtaking"]["separation"]["value"],
+        overtake_midpoint=drawn["midpoint"].to_numpy(),
+        overtake_spread=np.exp(drawn["log_spread"].to_numpy()),
+        status_changes=status_changes(_drawn_rates(config["neutralizations"], drawn)),
+        neutral_lap=np.column_stack([np.full(len(drawn), green_lap), neutral]),
+        safety_car_gap=drawn["safety_car_gap"].to_numpy(),
+        safety_car_kept=drawn["safety_car_kept"].to_numpy(),
+        retirement=drawn["retirement"].to_numpy(),
     )
+
+
+def _full_matrix(lower_triangle):
+    matrix = np.zeros((len(lower_triangle), len(lower_triangle)))
+    for i, row in enumerate(lower_triangle):
+        matrix[i, : i + 1] = matrix[: i + 1, i] = row
+    return matrix
+
+
+_RATES = ("green_to_vsc", "green_to_safety_car", "vsc_to_green", "vsc_to_safety_car")
+_RATES += ("safety_car_to_green",)
+
+
+def _race_entries(config):
+    """Entries about the race that are drawn per scenario, by name, and the limits of each one."""
+    ratio, overtaking = config["neutralized_laps"]["ratio"], config["overtaking"]
+    any_value, positive = (-np.inf, np.inf), (0.0, np.inf)
+    spread = overtaking["spread"]  # drawn as a logarithm, so that it is never negative
+    log_spread = {"value": np.log(spread["value"]), "error": spread["error"] / spread["value"]}
+    entries = {
+        "traffic_loss": (config["traffic"]["loss"], positive),
+        "midpoint": (overtaking["midpoint"], any_value),
+        "log_spread": (log_spread, any_value),
+        "ratio_vsc": (ratio[VSC], (1.0, np.inf)),
+        "ratio_safety_car": (ratio[SAFETY_CAR], (1.0, np.inf)),
+        "safety_car_gap": (
+            config["neutralized_laps"]["safety_car_gap"],
+            (overtaking["separation"]["value"], np.inf),
+        ),
+        "safety_car_kept": (config["neutralized_laps"]["safety_car_kept"], (0.0, 1.0)),
+        "retirement": (config["retirement"], (0.0, 1.0)),
+    }
+    for name in _RATES:
+        rate = config["neutralizations"][name]
+        for case, entry in {"": rate}.items() if "value" in rate else rate.items():
+            entries[f"{name}{case}"] = (entry, (0.0, 1.0))
+    return {k: v[0] for k, v in entries.items()}, {k: v[1] for k, v in entries.items()}
+
+
+def _drawn_rates(rates, drawn):
+    """The rates of the file with the values drawn per scenario instead of their entries."""
+    return {
+        name: drawn[name].to_numpy()
+        if "value" in rates[name]
+        else {case: drawn[f"{name}{case}"].to_numpy() for case in rates[name]}
+        for name in _RATES
+    }
 
 
 def _round(x):

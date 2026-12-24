@@ -32,6 +32,8 @@ One integer per car: 0 continue; 1, 2, and 3 pit and fit soft, medium, or hard.
 
 The decision is made at the start of lap $t$. If the car pits, the new tyre runs lap $t$ with age 0 and the loss is added to that lap. The set of actions is an extensible list; the core does not assume there are four.
 
+The track status of lap $t$ is drawn after the actions are decided, so a policy only knows that of the previous lap.
+
 ## Functions
 
 ```python
@@ -44,7 +46,7 @@ simulate(state, policy, parameters, seed, scenarios,
 - `simulate` runs from `state.t` to $T$. If `car` and `action` are given, that action is forced on the first lap and `policy` decides afterwards.
 - `result` contains, per scenario and car: final position, final `H`, and whether it finished.
 - A state with N = 1 can be repeated for N scenarios. This is how a simulation starts from the real race.
-- Parameters are drawn once per scenario, with their errors and correlations. This accounts for them not being known exactly. The noise and the delay of the stops are taken as exact.
+- Parameters are drawn once per scenario, with their errors and correlations. This accounts for them not being known exactly. The noise, the delay of the stops, the separation, the traffic reach, and the green lap are taken as exact.
 - A stop with a track status whose loss is not known is an error. Tyres older than any in the clean laps of the data give a warning.
 - `scenarios` is an array with the N scenario numbers. `policy(state)` returns the actions, with shape (N, C). If the starting state has one scenario, it is repeated for all of them before the policy sees it.
 - Laps go from 1 to $T$. When the race ends, `state.t` is $T+1$.

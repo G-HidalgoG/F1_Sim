@@ -113,10 +113,57 @@ pit_stop:
     origin: data
     green: {value: 21.71334, error: 0.18725, stops: 9}
     vsc: {value: 13.01095, error: 0.83829, stops: 5}
-    safety_car: {value: null, note: no safety car in this race}
+    safety_car:
+      value: 12.30951
+      error: 0.86401
+      ratio_to_green: {value: 0.56691, error: 0.03949, races: 4, data: 17}
   delay:
     unit: s, except `spread`, without unit
     origin: data
     stops: 40
     median: {value: 0.5446, error: 0.1587}
     spread: {value: 0.4484, error: 0.1717}
+reference_races: [2026_baku, 2026_las_vegas, 2026_miami, 2026_shanghai, 2026_silverstone, 2026_spa, 2026_suzuka,
+  2026_hungaroring, 2026_spielberg]
+traffic:
+  loss: {unit: s, origin: data, value: 0.25931, error: 0.19004, pairs: 725}
+  reach: {unit: s, origin: assumption, value: 2.5}
+overtaking:
+  midpoint: {unit: s, origin: data, value: 0.73714, error: 0.15306, passes: 29}
+  spread: {unit: s, origin: data, value: 0.18458, error: 0.12944}
+  separation: {unit: s, origin: data, value: 0.507, laps: 35}
+  correlations:
+    names: [traffic loss, midpoint, logarithm of spread]
+    lower_triangle:
+    - [1.0]
+    - [-0.492, 1.0]
+    - [-0.605, 0.852, 1.0]
+neutralized_laps:
+  green_lap: {unit: s, origin: data, value: 72.557}
+  ratio:
+    unit: fraction of the green lap time
+    origin: data
+    vsc: {value: 1.34775, error: 0.00671, periods: 7}
+    safety_car: {value: 1.46966, error: 0.02442, races: 7, data: 385}
+  safety_car_gap: {unit: s, origin: data, value: 1.50676, error: 0.26545, gaps: 291}
+  safety_car_kept: {unit: fraction of the rest kept per lap, origin: data, value: 0.05104, error: 0.12768,
+    gaps: 291}
+neutralizations:
+  unit: probability per lap
+  origin: data
+  seasons: 2023 to 2026, dry races without a red flag
+  only_last_season: [green_to_vsc]
+  green_to_vsc: {value: 0.01641, error: 0.00435, chances: 853}
+  green_to_safety_car:
+    first_lap: {value: 0.0942, error: 0.02487, chances: 138}
+    later: {value: 0.00636, error: 0.00127, chances: 3929}
+  vsc_to_green:
+    after_1_lap: {value: 0.7, error: 0.08367, chances: 30}
+    later: {value: 1.0, error: 0.11111, chances: 8}
+  vsc_to_safety_car: {value: 0.02632, error: 0.02597, chances: 38}
+  safety_car_to_green:
+    after_1_laps: {value: 0.0, error: 0.025, chances: 39}
+    after_2_laps: {value: 0.28205, error: 0.07206, chances: 39}
+    after_3_laps: {value: 0.48148, error: 0.09616, chances: 27}
+    later: {value: 0.56522, error: 0.10337, chances: 23}
+retirement: {unit: probability per car and lap, origin: data, value: 0.00302, error: 0.00041, chances: 17860}

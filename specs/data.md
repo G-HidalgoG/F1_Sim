@@ -41,7 +41,7 @@ Track status comes from race control messages. `date_start` is used only to plac
 | Traffic | Laps with a small gap, compared with clean pace |
 | Overtaking | Pairs of nearby cars, with gap and pace difference |
 | Pit loss | Lap times of the pit laps minus their expected times, in stops without traffic. Under a VSC, against the cars within 8 s on track that did not stop. The delay, from the time in the pit lane. Not the stationary time, which is often missing. Stops where a penalty is served are excluded |
-| Neutralizations and retirements | Several seasons |
+| Neutralizations and retirements | 2023 to 2026, dry races without a red flag. How often a VSC starts and a car retires, only 2026 |
 
 The single-car fit has two steps, with all the cars together. The first gives compounds and wear, with one effect per lap common to all the cars. With those fixed, the second gives the base pace of each car and the straight fuel line. Fuel and degradation cannot be separated within a single stint, because both advance with the lap. They are separated by comparing cars with different tyre ages on the same lap. The errors are grouped by stint, because its laps are not independent. The exception is the cars with clean laps in a single stint: their residuals say nothing about the error of their base pace, so the part of their laps in the errors comes from the noise model, with the deviation of the car and the persistence of the race.
 

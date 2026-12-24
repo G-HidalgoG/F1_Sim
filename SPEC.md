@@ -52,9 +52,9 @@ Ignored by git: `data/`, `models/`, and `results/`.
 ## 3. Modules & Contracts
 Keep one thin entry point: `main.py`.
 
-`python main.py data --circuit <circuit>` downloads a race if it is not stored, builds its lap table, and prints the D1 and D2 checks. `--refresh` downloads it again. `main.py` holds the name of each circuit in both sources.
+`python main.py data --circuit <circuit>` downloads a race if it is not stored, builds its lap table, and prints the D1 and D2 checks. `python main.py data --seasons` does the same with the neutralizations and retirements of 2023 to 2026, and prints how many there are per season. `--refresh` downloads them again. `main.py` holds the name of each circuit in both sources.
 
-`python main.py calibrate --circuit <circuit>` fits the single-car parameters of a stored race and writes them in `configs/`, with their unit, origin, error, and correlations. These files are not edited by hand.
+`python main.py calibrate --circuit <circuit>` fits the parameters of a stored race, those of a single car and those of a race with rivals, and writes them in `configs/`, with their unit, origin, error, and correlations. It also needs the seasons and the nine reference races listed in `main.py`: seven with a safety car, plus Hungary and Spielberg. These files are not edited by hand.
 
 Specs, one per area. Open only the ones the block asks for:
 - [State](./specs/state.md) — common contract: state, actions, interface, and randomness. It prevails over the others.
@@ -125,7 +125,7 @@ Build one block at a time, in order, unless the user asks to run independent blo
 - **Goal:** traffic, overtaking, neutralizations, and retirements, in the NumPy reference.
 - **Depends on:** 4
 - **Context:** `specs/state.md`, `specs/car.md`, `specs/race.md`, and the "What is calibrated" section of `specs/data.md`
-- **Files:** `pitwall/track.py`, `pitwall/core.py`, `pitwall/calibration.py`, `configs/`, `tests/test_track.py`, `tests/test_race.py`, `reports/race.md`
+- **Files:** `pitwall/track.py`, `pitwall/core.py`, `pitwall/calibration.py`, `configs/`, `tests/test_track.py`, `tests/test_race.py`, `reports/race.md`, `pitwall/state.py`, `main.py`, `pitwall/io/openf1_source.py`, `pitwall/io/jolpica_source.py`, `pitwall/io/files.py`, `tests/test_calibration.py`, `tests/test_data.py`
 - **Done when:** R1 to R7. R1 checks that pitting costs positions.
 - **Parallel subtasks (optional):** none
 

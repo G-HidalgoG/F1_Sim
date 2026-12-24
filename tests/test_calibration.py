@@ -1,11 +1,12 @@
 """D4, C1, C2, and C4, on the design of the real races, and the calibration of the pit stops."""
 
-from dataclasses import fields
+from dataclasses import fields, replace
 
 import numpy as np
 import pandas as pd
 import pytest
 from numba import njit
+from scipy import stats
 
 from pitwall import calibration, car
 from pitwall.core import simulate
@@ -220,7 +221,7 @@ def test_pit_losses_recover_a_known_loss(table, raw):
     stops = calibration.pit_losses(*tables)
     assert stops["free"].sum() > 5 and stops["penalty"].sum() == 1
     np.testing.assert_allclose(stops.loc[stops["green"], "loss_s"], 20, atol=1e-6)
-    vsc = calibration.vsc_losses(*tables)
+    vsc = calibration.neutralized_losses(*tables, calibration.VSC)
     assert len(vsc) >= 3
     assert vsc["loss_s"].median() == pytest.approx(20, abs=5)
 
@@ -272,7 +273,10 @@ def test_every_parameter_in_configs_has_unit_and_origin():
     for race in CIRCUITS:
         config = files.load_config(race)
         blocks = [value for name, value in config["lap_time"].items() if name != "correlations"]
-        for block in blocks + list(config["pit_stop"].values()):
+        blocks += [*config["pit_stop"].values(), *config["traffic"].values()]
+        blocks += [value for k, value in config["overtaking"].items() if k != "correlations"]
+        blocks += [*config["neutralized_laps"].values(), config["neutralizations"]]
+        for block in [*blocks, config["retirement"]]:
             assert block["unit"] and block["origin"] in ("data", "paper", "assumption")
 
 
@@ -284,12 +288,24 @@ def leaves(content, path=()):
     return {k: v for key, inner in items for k, v in leaves(inner, (*path, key)).items()}
 
 
-def test_configs_are_the_current_fit(table, raw):
+@pytest.fixture(scope="module")
+def common():
+    """What the files of every circuit share, from the other races and seasons."""
+    races = files.load_config(CIRCUITS[0])["reference_races"]
+    if not set(races) <= set(files.stored_races()) or not files.has_history():
+        pytest.skip("races or seasons missing: run `python main.py data` for each one")
+    effect = calibration.safety_car_effect(
+        {race: (files.load_lap_table(race), files.load_raw(race)) for race in races}
+    )
+    return effect, calibration.season_laps(files.load_history())
+
+
+def test_configs_are_the_current_fit(table, raw, common):
     """The whole file: it is not edited by hand, nor left behind when the fit changes. The margin
     is one unit of the last stored digit, which another machine may round differently."""
     race = table["race"].iloc[0]
     stored = leaves(files.load_config(race))
-    fresh = leaves(calibration.calibrate(race, table, raw)[0])
+    fresh = leaves(calibration.calibrate(race, table, raw, *common)[0])
     assert stored.keys() == fresh.keys()
     for path, value in fresh.items():
         if isinstance(value, float):
@@ -305,12 +321,25 @@ def without_errors(content):
     return {k: 0.0 if k == "error" else without_errors(v) for k, v in content.items()}
 
 
+def values_only(rates):
+    """The value of each rate instead of its entry, also in those split by case."""
+    return {
+        name: rate["value"] if "value" in rate else values_only(rate)
+        for name, rate in rates.items()
+        if isinstance(rate, dict)
+    }
+
+
 @pytest.mark.parametrize("race", CIRCUITS)
 def test_every_field_of_the_core_is_its_entry_in_the_config(race):
     config = files.load_config(race)
     lap, stop = config["lap_time"], config["pit_stop"]
     cars = list(lap["base"]["cars"])
     pace, wear, loss = lap["compound_pace"], lap["wear"], stop["typical_loss"]
+    overtaking, neutral, rates = (
+        config[name] for name in ("overtaking", "neutralized_laps", "neutralizations")
+    )
+    green_lap = neutral["green_lap"]["value"]
     # Compounds and track statuses in the order of the state.
     expected = {
         "laps": 20,
@@ -320,12 +349,22 @@ def test_every_field_of_the_core_is_its_entry_in_the_config(race):
         "wear": [wear["SOFT"]["value"], wear["MEDIUM"]["value"], wear["HARD"]["value"]],
         "noise_persistence": lap["noise_persistence"]["value"],
         "noise_deviation": [lap["noise"]["cars"][number]["value"] for number in cars],
-        "typical_loss": [loss["green"]["value"], loss["vsc"]["value"], np.nan],
+        "typical_loss": [loss[name]["value"] for name in ("green", "vsc", "safety_car")],
         "delay_median": stop["delay"]["median"]["value"],
         "delay_spread": stop["delay"]["spread"]["value"],
         "oldest_tyre": [lap["oldest_tyre"][name] for name in ("SOFT", "MEDIUM", "HARD")],
+        "traffic_loss": config["traffic"]["loss"]["value"],
+        "traffic_reach": config["traffic"]["reach"]["value"],
+        "separation": overtaking["separation"]["value"],
+        "overtake_midpoint": overtaking["midpoint"]["value"],
+        "overtake_spread": overtaking["spread"]["value"],
+        "status_changes": calibration.status_changes(values_only(rates)),
+        "neutral_lap": [green_lap]
+        + [green_lap * neutral["ratio"][name]["value"] for name in ("vsc", "safety_car")],
+        "safety_car_gap": neutral["safety_car_gap"]["value"],
+        "safety_car_kept": neutral["safety_car_kept"]["value"],
+        "retirement": config["retirement"]["value"],
     }
-    assert loss["safety_car"]["value"] is None
     assert set(expected) == {field.name for field in fields(Parameters)}
     found = calibration.race_parameters(without_errors(config), 20, SEED, np.arange(3))
     for name, value in expected.items():
@@ -340,17 +379,42 @@ def test_parameters_vary_with_the_errors_and_correlations_of_the_config(race):
     config = files.load_config(race)
     lap, loss = config["lap_time"], config["pit_stop"]["typical_loss"]
     p = calibration.race_parameters(config, 20, SEED, np.arange(n))
-    drawn = np.hstack([p.base, p.fuel, p.compound_pace[:, 1:], p.wear, p.typical_loss[:, :2]])
+    drawn = np.hstack([p.base, p.fuel, p.compound_pace[:, 1:], p.wear, p.typical_loss])
+    drawn = np.column_stack([drawn, p.neutral_lap[:, 1:], p.overtake_midpoint])
+    drawn = np.column_stack([drawn, np.log(p.overtake_spread)])
     entries = [*lap["base"]["cars"].values(), lap["fuel"]]
     entries += [lap["compound_pace"][name] for name in ("MEDIUM", "HARD")]
     entries += [lap["wear"][name] for name in ("SOFT", "MEDIUM", "HARD")]
-    entries += [loss["green"], loss["vsc"]]
+    entries += [loss["green"], loss["vsc"], loss["safety_car"]]
     errors = np.array([entry["error"] for entry in entries])
+    neutral, overtaking = config["neutralized_laps"], config["overtaking"]
+    ratios = [neutral["ratio"][name]["error"] for name in ("vsc", "safety_car")]
+    spread = overtaking["spread"]
+    errors = np.append(errors, neutral["green_lap"]["value"] * np.array(ratios))
+    errors = np.append(errors, [overtaking["midpoint"]["error"], spread["error"] / spread["value"]])
     assert (np.abs(drawn.std(axis=0) / errors - 1) < 4 / np.sqrt(2 * n)).all()
-    correlation = np.eye(len(entries))
+    correlation = np.eye(len(errors))
     for i, row in enumerate(lap["correlations"]["lower_triangle"]):
         correlation[i, : i + 1] = correlation[: i + 1, i] = row
+    of_encounters = overtaking["correlations"]["lower_triangle"]
+    correlation[-1, -2] = correlation[-2, -1] = of_encounters[2][1]
     assert (np.abs(np.corrcoef(drawn.T) - correlation) < 4 / np.sqrt(n)).all()
+
+    # The traffic loss is never negative, so its lower tail is cut: only its median and its upper
+    # deviation are those of the file (the error of a quantile is below 1.6 / sqrt(n) deviations),
+    # and its correlation is a bit weaker.
+    traffic = config["traffic"]["loss"]
+    middle, upper = np.quantile(p.traffic_loss, stats.norm.cdf([0, 1]))
+    margin = 4 * 1.6 / np.sqrt(n)
+    assert abs(middle - traffic["value"]) < margin * traffic["error"]
+    assert abs((upper - traffic["value"]) / traffic["error"] - 1) < margin
+    found = np.corrcoef(p.traffic_loss, p.overtake_midpoint)[0, 1]
+    assert found == pytest.approx(of_encounters[1][0], abs=0.1)
+    # Limits of what cannot take any value.
+    assert (p.traffic_loss >= 0).all()
+    for fraction in (p.safety_car_kept, p.retirement, p.status_changes):
+        assert ((fraction >= 0) & (fraction <= 1)).all()
+    np.testing.assert_allclose(p.status_changes.sum(axis=-1), 1)
 
 
 @pytest.mark.parametrize("race", CIRCUITS)
@@ -359,7 +423,7 @@ def test_core_runs_with_the_parameters_of_a_circuit(race):
     config = files.load_config(race)
     cars = len(config["lap_time"]["base"]["cars"])
 
-    def run(scenarios):
+    def run(scenarios, **changes):
         shape = (1, cars)
         start = State(
             H=0.2 * np.arange(cars)[None],
@@ -376,12 +440,15 @@ def test_core_runs_with_the_parameters_of_a_circuit(race):
             return np.full(state.H.shape, 3 if state.t == 10 else 0)
 
         parameters = calibration.race_parameters(config, 20, SEED, scenarios)
+        parameters = replace(parameters, **changes)
         return simulate(start, policy, parameters, SEED, scenarios)
 
     result = run(np.arange(6))
     assert np.isfinite(result.H).all() and len(np.unique(result.H[:, 0])) == 6
     np.testing.assert_array_equal(run(np.arange(6)).H, result.H)
     np.testing.assert_array_equal(run([4, 1]).H, result.H[[4, 1]])
-    # Mean lap of the first car against the values of the file, well beyond their error.
+    # Mean lap of the first car against the values of the file, well beyond their error, in a race on
+    # a green track and without retirements.
+    result = run(np.arange(6), status_changes=None, retirement=0.0)
     entry = config["lap_time"]["base"]["cars"]
     assert result.H[:, 0].mean() / 20 == pytest.approx(next(iter(entry.values()))["value"], abs=3)

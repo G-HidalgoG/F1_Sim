@@ -16,6 +16,7 @@ RAW_TABLES = (
     "results",
     "jolpica_laps",
 )
+HISTORY_TABLES = ("sessions", "neutralizations", "results")
 
 
 def has_raw(race: str) -> bool:
@@ -30,6 +31,22 @@ def save_raw(race: str, tables: dict[str, pd.DataFrame]) -> None:
 
 def load_raw(race: str) -> dict[str, pd.DataFrame]:
     return {name: pd.read_parquet(_raw_path(race, name)) for name in RAW_TABLES}
+
+
+def save_history(tables: dict[str, pd.DataFrame]) -> None:
+    """Tables of several seasons, to know how often things happen."""
+    for name in HISTORY_TABLES:
+        _write(tables[name], DATA_DIR / "history" / f"{name}.parquet")
+
+
+def load_history() -> dict[str, pd.DataFrame]:
+    return {
+        name: pd.read_parquet(DATA_DIR / "history" / f"{name}.parquet") for name in HISTORY_TABLES
+    }
+
+
+def has_history() -> bool:
+    return all((DATA_DIR / "history" / f"{name}.parquet").exists() for name in HISTORY_TABLES)
 
 
 def save_lap_table(race: str, table: pd.DataFrame) -> None:

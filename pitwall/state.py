@@ -37,7 +37,9 @@ class State:
 
 @dataclass
 class Parameters:
-    """What `car.py` needs. To vary per scenario, an array takes N as its first dimension."""
+    """What `car.py` and `track.py` need. To vary per scenario, an array takes N as its first
+    dimension. By default there is nothing between cars: no traffic, neutralizations, or
+    retirements, and every overtake succeeds."""
 
     laps: int  # T
     base: float | np.ndarray  # s: pace of each car, (C,) or (N, C)
@@ -50,6 +52,19 @@ class Parameters:
     delay_median: float  # s
     delay_spread: float
     oldest_tyre: np.ndarray  # laps: per compound, oldest age seen in the data, (3,)
+    traffic_loss: float | np.ndarray = 0.0  # s: just behind another car, a number or (N,)
+    traffic_reach: float = 1.0  # s: distance at which traffic disappears
+    separation: float = 0.0  # s: minimum between two cars on track
+    overtake_midpoint: float | np.ndarray = -np.inf  # s: margin with probability 1/2, or (N,)
+    overtake_spread: float | np.ndarray = 1.0  # s, a number or (N,)
+    # Probability of each new track status, by status and laps in it, (3, A, 3) or (N, 3, A, 3).
+    status_changes: np.ndarray | None = None  # by default the status does not change
+    # s: lap time of every car, per track status, (3,) or (N, 3). That of green is only the shortest
+    # lap of a car that catches up with the safety car.
+    neutral_lap: np.ndarray | None = None  # by default, the same as on a green track
+    safety_car_gap: float | np.ndarray = 0.0  # s: that gaps close down to, a number or (N,)
+    safety_car_kept: float | np.ndarray = 1.0  # fraction of the rest kept per lap, or (N,)
+    retirement: float | np.ndarray = 0.0  # probability per car and lap, a number or (N,)
 
 
 @dataclass

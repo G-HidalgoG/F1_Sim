@@ -1,7 +1,10 @@
-"""Entry point. `data` downloads a race once, stores it, and builds its lap table. `calibrate`
-fits the parameters of a single car on it and writes them in `configs/`."""
+"""Entry point. `data` downloads a race once, stores it, and builds its lap table, or downloads the
+neutralizations and retirements of several seasons. `calibrate` fits the parameters of a circuit on
+them and writes them in `configs/`."""
 
 import argparse
+
+import pandas as pd
 
 from pitwall import calibration
 from pitwall.io import files, jolpica_source, openf1_source
@@ -9,10 +12,23 @@ from pitwall.io import files, jolpica_source, openf1_source
 YEAR = 2026
 # Name of each circuit in OpenF1 and in Jolpica.
 CIRCUITS = {
+    "baku": ("Baku", "baku"),
     "hungaroring": ("Hungaroring", "hungaroring"),
+    "las_vegas": ("Las Vegas", "vegas"),
     "madring": ("Madring", "madring"),
+    "miami": ("Miami", "miami"),
+    "shanghai": ("Shanghai", "shanghai"),
+    "silverstone": ("Silverstone", "silverstone"),
+    "spa": ("Spa-Francorchamps", "spa"),
     "spielberg": ("Spielberg", "red_bull_ring"),
+    "suzuka": ("Suzuka", "suzuka"),
 }
+
+SEASONS = (2023, 2024, 2025, 2026)  # the first one is the first of OpenF1
+
+# What a neutralization does is measured in the dry races of 2026 that had a safety car and no red
+# flag, and in the calibrated ones, which had virtual safety cars.
+SAFETY_CAR_RACES = ("baku", "las_vegas", "miami", "shanghai", "silverstone", "spa", "suzuka")
 
 # Madring is out: the pattern of its hard tyres is not explained.
 CALIBRATED = ("hungaroring", "spielberg")
@@ -22,12 +38,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     data = commands.add_parser("data", help="download a race and build its lap table")
-    data.add_argument("--circuit", choices=sorted(CIRCUITS), required=True)
+    what = data.add_mutually_exclusive_group(required=True)
+    what.add_argument("--circuit", choices=sorted(CIRCUITS))
+    what.add_argument("--seasons", action="store_true", help="neutralizations and retirements")
     data.add_argument("--refresh", action="store_true", help="download it again")
     calibrate = commands.add_parser("calibrate", help="fit the parameters of a circuit")
     calibrate.add_argument("--circuit", choices=CALIBRATED, required=True)
     args = parser.parse_args()
-    if args.command == "data":
+    if args.command == "data" and args.seasons:
+        run_seasons(args.refresh)
+    elif args.command == "data":
         run_data(args.circuit, args.refresh)
     else:
         run_calibrate(args.circuit)
@@ -53,10 +73,41 @@ def run_data(circuit, refresh):
         print(order.to_string(index=False))
 
 
+def run_seasons(refresh):
+    if refresh or not files.has_history():
+        sources = {
+            "sessions": openf1_source.load_season_sessions,
+            "neutralizations": openf1_source.load_season_neutralizations,
+            "results": jolpica_source.load_season_results,
+        }
+        files.save_history(
+            {name: pd.concat([load(year) for year in SEASONS]) for name, load in sources.items()}
+        )
+    laps = calibration.season_laps(files.load_history())
+    started = laps[laps["status"] != laps["before"]]
+    print("Dry races without a red flag, per season:")
+    print(laps.groupby("year")["race"].nunique().to_string())
+    print("\nNeutralizations that cover the start of a lap (1 virtual, 2 safety car):")
+    print(started[started["status"] > 0].groupby(["year", "status"]).size().to_string())
+    print("\nRetirements:", laps.groupby("year")["retired"].sum().to_string(), sep="\n")
+
+
+def load_reference():
+    """Lap table and raw tables of the races that tell what a neutralization does."""
+    races = [f"{YEAR}_{circuit}" for circuit in (*SAFETY_CAR_RACES, *CALIBRATED)]
+    return {race: (files.load_lap_table(race), files.load_raw(race)) for race in races}
+
+
 def run_calibrate(circuit):
     race = f"{YEAR}_{circuit}"
     raw, table = files.load_raw(race), files.load_lap_table(race)
-    parameters, fit, stops, vsc = calibration.calibrate(race, table, raw)
+    parameters, fit, stops, vsc = calibration.calibrate(
+        race,
+        table,
+        raw,
+        calibration.safety_car_effect(load_reference()),
+        calibration.season_laps(files.load_history()),
+    )
     files.save_config(race, parameters)
 
     print(f"{race}: written in configs/\n", fit.parameters.round(4).to_string(), sep="\n")

@@ -54,6 +54,21 @@ def load_lap_times(year: int, race_round: int) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def load_season_results(year: int) -> pd.DataFrame:
+    """Laps completed by each car in every race of a season. In `position_text`, R is a retirement
+    and W, a car that did not start."""
+    rows, offset, total = [], 0, 1
+    while offset < total:
+        page = _get(f"{year}/results", offset)
+        for race in page["RaceTable"]["Races"]:
+            for result in race["Results"]:
+                rows.append((race["date"], int(result["laps"]), result["positionText"]))
+        total = int(page["total"])
+        offset += _PAGE_ROWS
+        time.sleep(_PAUSE_S)
+    return pd.DataFrame(rows, columns=["date", "laps", "position_text"])
+
+
 def _lap_row(lap: int, timing: dict) -> dict:
     minutes, seconds = timing["time"].split(":")
     return {
