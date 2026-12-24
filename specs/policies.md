@@ -32,7 +32,7 @@ Our car always follows the table with the mean parameters.
 
 **Which one is used.** Among the pairs of cars that started on the same compound and made their first stop on green, the share that stopped on the same lap. The real share is compared with that of 200 races simulated with option 1 from the real gaps and compounds after lap 1, in Hungary and Spielberg. Option 2 is used only if, in either circuit, the real share is lower than the simulated mean by more than 2 errors. The error is the deviation of the share between simulated races, because the real one is a single race. Then the real share must be inside the central 95% of option 2 in both circuits; if it is not, it is reported and nothing is tuned.
 
-**Result (2026-12-24):** option 2 is used. With option 1, 95% of the pairs in Hungary and 100% in Spielberg make their first stop on the same lap, against 3.8% and 14.2% in the real races. The real share is also below the central 95% of option 2 in both circuits (5.8% to 76.2% and 24.9% to 100%). It is reported and nothing was tuned.
+**Result (2026-12-24, Block 15):** option 2 is used. With option 1, 95% of the pairs in Hungary and 100% in Spielberg make their first stop on the same lap, against 3.8% and 14.2% in the real races. The real share is inside the central 95% of option 2 in Hungary (0 to 33.3%) and below it in Spielberg (33.4% to 100%). It is reported and nothing was tuned.
 
 **Known limit.** The rivals still stop on the same lap too often, because they do not react to each other.
 

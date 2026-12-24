@@ -25,8 +25,8 @@ class State:
     e: np.ndarray  # (N, C) int16, laps: tyre age
     u: np.ndarray  # (N, C) int8: 1 if two compounds have already been used
     alive: np.ndarray  # (N, C) int8: 1 if still in the race
-    z: np.ndarray  # (N,) int8: track status
-    z_age: np.ndarray  # (N,) int16, laps: time spent in `z`
+    z: np.ndarray  # (N,) int8: track status of lap `t`
+    z_age: np.ndarray  # (N,) int16, laps: already spent in `z` before lap `t`
     t: int  # lap about to start, from 1; T + 1 once the race is over
     r: np.ndarray | None = None  # (N, C) float64, s: current noise of the lap time, 0 by default
 

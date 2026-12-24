@@ -27,7 +27,7 @@ The pace of each car never comes from the race that is predicted: it is its mean
 
 The score is the ranked probability score, in positions: lower is better, and for a prediction without doubt it is the distance to the real position. The error of the difference between two predictions is its deviation when each simulated race is taken as the real one, because the cars of a race are not independent. A reference is beaten if the mean score of all the races is lower by more than 2 errors.
 
-**Result (2026-12-24):** with Hungary and Spielberg, and the policy of the rivals of Block 8, neither is beaten: -0.07 ± 0.51 against the grid and +0.20 ± 0.19 against the history. Nothing was adjusted.
+**Result (2026-12-24):** with Hungary and Spielberg, and the policy of the rivals of Block 15, neither is beaten: -0.07 ± 0.51 against the grid and +0.19 ± 0.19 against the history. Nothing was adjusted.
 
 ## Tests
 

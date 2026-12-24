@@ -58,8 +58,7 @@ def main():
     how.add_argument(
         "--stops",
         action="store_true",
-        help="compare the stops with the real ones, and measure what it costs to know a "
-        "neutralization one lap late",
+        help="compare the stops with the real ones, always with 200 races",
     )
     args = parser.parse_args()
     if args.command == "race" and args.N < 1:
@@ -75,7 +74,7 @@ def main():
     elif args.validate:
         run_validation(args.circuit, args.seed, args.N)
     elif args.stops:
-        run_stops(args.circuit, args.seed, args.N)
+        run_stops(args.circuit, args.seed)
     else:
         run_race(args.circuit, args.seed, args.N, args.scenario)
 
@@ -212,7 +211,7 @@ def run_race(circuit, seed, n, scenario):
     print("\nStops per car on each lap:", laps[laps > 0].round(3).to_dict())
 
 
-def run_stops(circuit, seed, n):
+def run_stops(circuit, seed):
     race, _ = load_race(circuit)
     name = f"{YEAR}_{circuit}"
     real, simulated = monte_carlo.compare_stops(
@@ -224,8 +223,6 @@ def run_stops(circuit, seed, n):
     for option, races in simulated.items():
         found = races.describe(percentiles=[0.025, 0.975]).loc[["count", "mean", "std", "2.5%", "97.5%"]]
         print(f"\nwith {option}:", found.round(3).to_string(), sep="\n")
-    print(f"\nCost of knowing the track status one lap late, {n} races:")
-    print(monte_carlo.cost_of_the_delay(race, seed, n).round(4).to_string())
 
 
 def run_validation(circuit, seed, n):

@@ -1,6 +1,7 @@
 """Full races: the start, the counts, and the validation. M1 to M3."""
 
 import importlib.util
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -66,7 +67,14 @@ def test_the_first_lap_gives_the_gaps_by_the_position_reached():
     assert state.t == 2 and not state.u.any()
     assert (state.c[:, [0, 1, 3]] == [SOFT, MEDIUM, HARD]).all()
     assert (state.e[:, [0, 1, 3]] == [1, 1, 5]).all()
-    assert (state.z == GREEN).all() and (state.z_age == 1).all()  # a safety car is likelier now
+    # Lap 1 is green, and the status of lap 2 is what the core gives at the end of it.
+    new = {"t": 1, "z": np.zeros(400, np.int8), "z_age": np.zeros(400, np.int16)}
+    after = advance_lap(replace(state, **new), np.zeros(state.H.shape, int), p, SEED, scenarios)
+    np.testing.assert_array_equal(state.z, after.z, strict=True)
+    np.testing.assert_array_equal(state.z_age, after.z_age, strict=True)
+    chance = p.status_changes[:, GREEN, 1].mean(axis=0)
+    share = np.bincount(state.z, minlength=3) / 400
+    np.testing.assert_array_less(np.abs(share - chance), 4 * np.sqrt(chance * (1 - chance) / 400))
     assert (state.alive == 0).mean() == pytest.approx(0.003, abs=0.003)  # 4 errors
     race.start["deviation"] = 2.5
     varied = monte_carlo.first_lap(race, p, SEED, scenarios)
@@ -144,7 +152,7 @@ def test_starting_tyres_come_from_the_first_stint():
             monte_carlo.starting_tyres(stints)
 
 
-# P4 and P5
+# P4
 
 
 def test_real_stops_and_the_status_when_entering():
@@ -240,61 +248,10 @@ def test_the_status_known_beforehand_is_that_of_the_race():
     known = monte_carlo.track_statuses(state, parameters, SEED, scenarios)
     seen = np.zeros_like(known)
     while state.t <= race.laps:
-        lap = state.t
+        seen[:, state.t] = state.z
         state = advance_lap(state, np.zeros(state.H.shape, int), parameters, SEED, scenarios)
-        seen[:, lap] = state.z
     np.testing.assert_array_equal(known, seen)
-    assert set(known.ravel()) == {0, 1, 2}
-
-
-def test_the_known_tables_use_the_status_of_the_lap_about_to_run():
-    actions = np.random.default_rng(1).integers(0, 4, (5, 3, 6, 2, 3, 2, 2)).astype(np.int8)
-    group = np.array([[0, 1, 0, 1, 1], [0, 0, 0, 0, 1]])
-    tables = monte_carlo.known_tables(actions, group)
-    for n, t in np.ndindex(group.shape):
-        np.testing.assert_array_equal(tables[n, t], actions[t, ..., group[n, t]])
-
-
-def test_p5_only_the_car_in_turn_knows_and_the_batches_do_not_matter(monkeypatch):
-    race = calibrated()
-    whole = monte_carlo.cost_of_the_delay(race, SEED, 60)
-    monkeypatch.setattr(monte_carlo, "TABLES_AT_ONCE", 25)
-    pd.testing.assert_frame_equal(monte_carlo.cost_of_the_delay(race, SEED, 60), whole)
-    assert (whole["races"].xs("all", level=1) == 60).all()
-    assert (whole["races"].xs("with one", level=1) < 60).all()
-    # Knowing nothing costs nothing: the same table on both sides.
-    monkeypatch.setattr(monte_carlo, "KNOWS", {"nothing": policies.LATE})
-    nothing = monte_carlo.cost_of_the_delay(race, SEED, 30)
-    assert nothing.loc[("nothing", "all"), ["seconds", "positions"]].tolist() == [0, 0]
-
-
-def test_p5_with_known_answers(monkeypatch):
-    """A race where the car in turn takes 10 s, or 7 s if it knows the status, and gains two places.
-    What the others do is noise, and one of them never finishes."""
-    race, n, rivals = calibrated(), 12, policies.RIVAL_TABLES
-
-    def simulated(state, policy, parameters, seed, scenarios):
-        turn = policy.plan >= rivals
-        assert (turn.sum(axis=1) == 1).all() and (turn == turn[0]).all()  # one car, always the same
-        knows = len(policy.actions) == rivals + n
-        assert knows or len(policy.actions) == rivals + 1
-        if knows:  # each scenario has its own table
-            np.testing.assert_array_equal(policy.plan[turn], rivals + np.arange(n))
-        finished = np.arange(turn.shape[1]) != 3
-        H = np.where(turn, 7.0 if knows else 10.0, 500.0 * knows)
-        H[:, 3] = 1e6 * knows
-        position = np.where(turn, 3 if knows else 5, 9 * knows)
-        return Result(position, H, np.broadcast_to(finished, H.shape))
-
-    status = np.zeros((n, race.laps + 1), np.int8)
-    status[:3, 20], status[2:7, 30:32] = SAFETY_CAR, VSC  # race 2 has both
-    monkeypatch.setattr(monte_carlo, "simulate", simulated)
-    monkeypatch.setattr(monte_carlo, "track_statuses", lambda *_: status)
-    found = monte_carlo.cost_of_the_delay(race, SEED, n)
-    assert found["races"].xs("with one", level=1).to_dict() == {"safety car": 3, "vsc": 5, "both": 7}
-    np.testing.assert_allclose(found["seconds"], 3)
-    np.testing.assert_allclose(found["positions"], 2)
-    np.testing.assert_allclose(found[["seconds_error", "positions_error"]], 0)
+    assert set(known.ravel()) == {0, 1, 2} and known[:, 2].any()  # also on the first one
 
 
 # M1 and M2
@@ -384,6 +341,11 @@ def test_one_race_is_the_same_as_among_many():
     began = detail[detail["lap"] == 1]
     assert (began["age"] == 0).all() and not began["stops"].any()
     assert (detail.loc[detail["stops"], "age"] == 0).all() and detail["stops"].any()
+    # The status of each row is that of its lap, not that of the next one.
+    state, _, p = monte_carlo.set_up(race, SEED, np.array([17]))
+    known = monte_carlo.track_statuses(state, p, SEED, np.array([17]))[0]
+    np.testing.assert_array_equal(detail["track"], known[detail["lap"]])
+    assert detail["track"].any()
 
 
 # M3

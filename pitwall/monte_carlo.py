@@ -18,10 +18,6 @@ from pitwall.state import CONTINUE, GREEN, State, positions, repeat_state
 POINTS = np.array([25, 18, 15, 12, 10, 8, 6, 4, 2, 1])
 BATCH = 10_000  # races in memory at the same time
 
-# What a car may know of the lap about to run, to measure what knowing it late costs (P5).
-KNOWS = {"safety car": (0, 0, 1), "vsc": (0, 1, 0), "both": (0, 1, 2)}
-TABLES_AT_ONCE = 200  # one table per scenario takes about 0.5 MB
-
 
 @dataclass
 class Race:
@@ -95,7 +91,7 @@ def follow(tables, seed, scenarios, cars):
 
 def first_lap(race: Race, parameters, seed: int, scenarios) -> State:
     """State at the start of lap 2. Each car gets its place on the grid plus a variation, and their
-    order gives the gaps. The tyres are those it really started on."""
+    order gives the gaps. The tyres are those it really started on. Lap 1 is green."""
     cars = list(race.config["lap_time"]["base"]["cars"])
     places, tyres = race.places.loc[cars], race.tyres.loc[cars]
     shape = (len(scenarios), len(places))
@@ -104,14 +100,20 @@ def first_lap(race: Race, parameters, seed: int, scenarios) -> State:
     reached = stats.rankdata(places.to_numpy() + race.start["deviation"] * normal, axis=1)
     green_lap = race.config["neutralized_laps"]["green_lap"]["value"]
     retires = _draw(seed, scenarios, shape[1], 1, RETIREMENT) < parameters.retirement[:, None]
+    changes = parameters.status_changes
+    statuses = [
+        track.next_status(uniform(seed, scenario, 0, 2, TRACK), GREEN, 1, changes[n])
+        for n, scenario in enumerate(scenarios)
+    ]
+    z = np.array(statuses, np.int8)
     return State(
         H=race.start["leader"] * green_lap + race.start["gaps"][reached.astype(int) - 1],
         c=np.tile(tyres["compound"].to_numpy(np.int8), (shape[0], 1)),
         e=np.tile(tyres["age"].to_numpy(np.int16) + np.int16(1), (shape[0], 1)),
         u=np.zeros(shape, np.int8),
         alive=np.where(retires, 0, 1).astype(np.int8),
-        z=np.full(shape[0], GREEN, np.int8),
-        z_age=np.ones(shape[0], np.int16),
+        z=z,
+        z_age=np.where(z == GREEN, 1, 0).astype(np.int16),
         t=2,
     )
 
@@ -165,17 +167,17 @@ def one_race(race: Race, seed: int, scenario: int) -> pd.DataFrame:
     scenarios = np.array([scenario])
     state, policy, parameters = set_up(race, seed, scenarios)
     cars = list(race.config["lap_time"]["base"]["cars"])
-    rows, before = [_rows(state, cars, np.ones(len(cars), bool), CONTINUE)], state
+    rows, before = [_rows(state, cars, np.ones(len(cars), bool), CONTINUE, GREEN)], state
     while before.t <= race.laps:
         actions = policy(before)
         after = advance_lap(before, actions, parameters, seed, scenarios)
-        rows.append(_rows(after, cars, before.alive[0] == 1, actions[0]))
+        rows.append(_rows(after, cars, before.alive[0] == 1, actions[0], before.z[0]))
         before = after
     return pd.concat(rows, ignore_index=True)
 
 
-def _rows(state, cars, ran, actions):
-    """What each car has done on the lap that ends at `state`."""
+def _rows(state, cars, ran, actions, status):
+    """What each car has done on the lap that ends at `state`, which was run with that `status`."""
     rows = pd.DataFrame(
         {
             "lap": state.t - 1,
@@ -185,7 +187,7 @@ def _rows(state, cars, ran, actions):
             "compound": np.array(calibration.COMPOUNDS)[state.c[0]],
             "age": state.e[0] - 1,
             "stops": actions != CONTINUE,
-            "track": int(state.z[0]),
+            "track": int(status),
             "retires": state.alive[0] == 0,
         }
     )
@@ -305,7 +307,7 @@ def compare_stops(race: Race, table: pd.DataFrame, raw: dict, seed: int, n: int 
     cars, compound = list(race.config["lap_time"]["base"]["cars"]), race.tyres["compound"]
     stops = real_stops(table, raw).query("car in @cars").sort_values("lap")
     simulated = {}
-    mean = policies.single_car_table(policies.mean_parameters(race.config, race.laps))[0][..., 0]
+    mean = policies.single_car_table(policies.mean_parameters(race.config, race.laps))[0]
     for option, tables in (("one table", mean[None]), ("several tables", race.tables)):
         scenarios = np.arange(n)
         parameters = calibration.race_parameters(race.config, race.laps, seed, scenarios)
@@ -353,78 +355,12 @@ def track_statuses(state, parameters, seed: int, scenarios) -> np.ndarray:
     found = np.zeros((len(scenarios), parameters.laps + 1), np.int8)
     for n, scenario in enumerate(scenarios):
         z, z_age, changes = state.z[n], state.z_age[n], parameters.status_changes[n]
-        for t in range(state.t, parameters.laps + 1):
-            new = track.next_status(uniform(seed, scenario, 0, t, TRACK), z, z_age, changes)
-            z, z_age = new, z_age + 1 if new == z else 1
+        found[n, state.t] = z
+        for t in range(state.t + 1, parameters.laps + 1):
+            new = track.next_status(uniform(seed, scenario, 0, t, TRACK), z, z_age + 1, changes)
+            z, z_age = new, z_age + 1 if new == z else 0
             found[n, t] = z
     return found
-
-
-def cost_of_the_delay(race: Race, seed: int, n: int) -> pd.DataFrame:
-    """P5. What a car loses by knowing the track status one lap late, in seconds and positions, per
-    race and per race with that kind of neutralization, with their standard errors.
-
-    Every car takes its turn: it runs the same `n` races with the table of the mean parameters and
-    with the ones that know, on each lap, whether there is a safety car, a VSC, or both. The others
-    follow their own tables, which never know it. The seconds are those of the cars that finish,
-    which are the same ones in both. The error comes from the means of each race.
-    """
-    mean = policies.mean_parameters(race.config, race.laps)
-    late = policies.single_car_table(mean)[0][..., 0]
-    told = {kind: policies.single_car_table(mean, knows=g)[0] for kind, g in KNOWS.items()}
-    rows = []
-    for first in range(0, n, TABLES_AT_ONCE):
-        scenarios = np.arange(first, min(first + TABLES_AT_ONCE, n))
-        state, rivals, parameters = set_up(race, seed, scenarios)
-        status = track_statuses(state, parameters, seed, scenarios)
-        base = _turns(np.concatenate([rivals.actions, late[None]]), rivals, state, parameters, seed, scenarios)
-        for kind, groups in KNOWS.items():
-            own = known_tables(told[kind], np.array(groups)[status])
-            tables = np.concatenate([rivals.actions, own])
-            H, position = _turns(tables, rivals, state, parameters, seed, scenarios)
-            of_kind = np.isin(status, np.flatnonzero(groups)).any(axis=1)
-            rows.append(
-                pd.DataFrame(
-                    {
-                        "kind": kind,
-                        "had_one": of_kind,
-                        "seconds": np.nanmean(base[0] - H, axis=1),
-                        "positions": (base[1] - position).mean(axis=1),
-                    }
-                )
-            )
-    by_race = pd.concat(rows)
-    found = {}
-    for kind, all_races in by_race.groupby("kind", sort=False):
-        for name, races in (("all", all_races), ("with one", all_races[all_races["had_one"]])):
-            row = {"races": len(races)}
-            for unit in ("seconds", "positions"):
-                row[unit] = races[unit].mean()
-                row[f"{unit}_error"] = races[unit].std() / np.sqrt(races[unit].count())
-            found[kind, name] = row
-    return pd.DataFrame.from_dict(found, "index")
-
-
-def known_tables(actions, group):
-    """One table per scenario, in the form of `ActionTable`, for a car that knows the `group` of each
-    lap, (N, T + 1). `actions` comes from `policies.single_car_table`."""
-    laps = np.arange(actions.shape[0])
-    return np.moveaxis(actions, -1, 1)[laps, group]
-
-
-def _turns(tables, rivals, state, parameters, seed, scenarios):
-    """Final `H`, missing in the cars that retire, and position of each car when it follows its own
-    table and the others, those of `rivals`: the last tables, one per scenario or one for all."""
-    n, cars = state.H.shape
-    own = len(rivals.actions) + np.arange(n) % (len(tables) - len(rivals.actions))
-    H, position = np.empty((n, cars)), np.empty((n, cars))
-    for i in range(cars):
-        plan = rivals.plan.copy()
-        plan[:, i] = own
-        result = simulate(state, ActionTable(tables, plan), parameters, seed, scenarios)
-        H[:, i] = np.where(result.finished[:, i], result.H[:, i], np.nan)
-        position[:, i] = result.position[:, i]
-    return H, position
 
 
 def _tally(values, size):

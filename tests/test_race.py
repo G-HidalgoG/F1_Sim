@@ -180,17 +180,17 @@ def test_nobody_passes_under_a_neutralization():
 
 
 @pytest.mark.parametrize(
-    ("before", "new", "expected"), [(GREEN, SAFETY_CAR, [135, 135.5]), (SAFETY_CAR, GREEN, [90, 86])]
+    ("status", "new", "expected"), [(SAFETY_CAR, GREEN, [135, 135.5]), (GREEN, SAFETY_CAR, [90, 86])]
 )
-def test_a_lap_has_the_status_it_changes_to(before, new, expected):
+def test_a_lap_has_the_status_of_its_state_and_draws_the_next_one(status, new, expected):
     """Its times, its pit loss, and whether cars can pass. The second car stops with a negative loss
-    in the new status only, so it arrives first; passing always succeeds if it is allowed."""
+    in the status of the lap only, so it arrives first; passing always succeeds if it is allowed."""
     changes = np.broadcast_to(np.eye(3)[new], (3, 2, 3))
-    loss = np.where(np.arange(3) == new, -5.0, 20.0)
+    loss = np.where(np.arange(3) == status, -5.0, 20.0)
     p = parameters(typical_loss=loss, overtake_midpoint=-np.inf, status_changes=changes)
     actions = np.array([[CONTINUE, PIT_HARD]])
-    after = advance_lap(start([0, 1], status=before), actions, p, SEED, [0])
-    assert after.z[0] == new
+    after = advance_lap(start([0, 1], status=status), actions, p, SEED, [0])
+    assert (after.z[0], after.z_age[0]) == (new, 0)
     np.testing.assert_allclose(after.H, [expected])
 
 
@@ -205,12 +205,12 @@ def test_a_car_far_behind_catches_the_safety_car_with_green_laps():
 
 
 def test_the_age_of_the_status_starts_again_when_it_changes():
-    """The track changes on every lap that starts with one lap of age, and stays with two."""
+    """A green track lasts two laps, and a VSC, one."""
     changes = np.tile(np.eye(3)[:, None], (1, 3, 1))
-    changes[GREEN, 1], changes[VSC, 1] = np.eye(3)[VSC], np.eye(3)[GREEN]
+    changes[GREEN, 2], changes[VSC, 1] = np.eye(3)[VSC], np.eye(3)[GREEN]
     states = run_laps(start([0, 5]), stay_out, parameters(laps=4, status_changes=changes), [0])
-    assert [int(state.z[0]) for state in states] == [GREEN, GREEN, VSC, GREEN, VSC]
-    assert [int(state.z_age[0]) for state in states] == [0, 1, 1, 1, 1]
+    assert [int(state.z[0]) for state in states] == [GREEN, GREEN, VSC, GREEN, GREEN]
+    assert [int(state.z_age[0]) for state in states] == [0, 1, 0, 0, 1]
 
 
 def test_a_stop_without_a_known_loss_is_an_error():
@@ -415,7 +415,7 @@ def test_r9_a_larger_multiplier_gives_more_safety_cars():
         p = replace(p, base=p.base[:, :1], noise_deviation=p.noise_deviation[:1], retirement=0.0)
         p = replace(p, oldest_tyre=np.full(3, 100))
         states = run_laps(start([0.0], n=n), stay_out, p, np.arange(n))
-        z = np.array([state.z for state in states])
+        z = np.array([state.z for state in states[:-1]])  # that of each lap
         seen.append(((z[1:] == SAFETY_CAR) & (z[:-1] != SAFETY_CAR)).sum(axis=0))
     few, many = seen
     error = np.sqrt((few.var() + many.var()) / n)
@@ -449,10 +449,10 @@ def held_out_counts(seasons, fold):
         )
         grid = start(3.0 * np.arange(race["running"].iloc[0]), n=len(scenarios))
         states = run_laps(grid, stay_out, p, scenarios + 1000 * (i + 1))
-        z = np.array([state.z for state in states])
+        z = np.array([state.z for state in states[:-1]])  # that of each lap; the first is green
         for column, status in enumerate((VSC, SAFETY_CAR)):
             counts[:, column] += ((z[1:] == status) & (z[:-1] != status)).sum(axis=0)
-        counts[:, 2] += (z[1:] != GREEN).sum(axis=0)
+        counts[:, 2] += (z != GREEN).sum(axis=0)
         counts[:, 3] += (states[-1].alive == 0).sum(axis=1)
     began = real[real["status"] != real["before"]]
     seen = [(began["status"] == status).sum() for status in (VSC, SAFETY_CAR)]
@@ -514,7 +514,7 @@ def simulated_race(name, scenarios):
     for before, after in itertools.pairwise(run_laps(grid, policy, p, scenarios)):
         stops = policy(before) != CONTINUE
         stopped += stops.sum(axis=1)
-        for n in np.flatnonzero(after.z == GREEN):
+        for n in np.flatnonzero(before.z == GREEN):
             usable = (after.alive[n] == 1) & ~stops[n] & ~just_stopped[n]
             overtakes[n] += passes(before.H[n], after.H[n], usable)
         just_stopped = stops

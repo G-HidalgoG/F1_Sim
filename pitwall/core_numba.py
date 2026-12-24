@@ -185,10 +185,6 @@ def _race(cars, z, z_age, first_lap, laps, table, plan, forced, p, n, seed, scen
                 action = table[plan[i], t, c[i], min(e[i], table.shape[3] - 1), u[i], z, span]
             compound[i] = ACTION_COMPOUND[action] if alive[i] else NO_STOP
 
-        w = uniform(seed, scenario, 0, t, TRACK)
-        new = track.next_status(w, z, z_age, p.status_changes[n])
-        z, z_age = new, z_age if new == z else 0
-
         ahead, last = -np.inf, 0.0
         for place in range(running):
             i = order[place]
@@ -240,7 +236,10 @@ def _race(cars, z, z_age, first_lap, laps, table, plan, forced, p, n, seed, scen
             e[i] += 1
             if track.retires(uniform(seed, scenario, i, t, RETIREMENT), p.retirement[n]):
                 alive[i] = 0
-        z_age += 1
+
+        w = uniform(seed, scenario, 0, t + 1, TRACK)
+        new = track.next_status(w, z, z_age + 1, p.status_changes[n])
+        z, z_age = new, z_age + 1 if new == z else 0
     return z, z_age, problem
 
 

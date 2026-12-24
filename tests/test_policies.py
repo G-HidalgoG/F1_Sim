@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from test_race import parameters, start
 
-from pitwall import monte_carlo, policies
+from pitwall import policies
 from pitwall.car import lap_time
 from pitwall.core_numba import ActionTable, simulate
 from pitwall.io import files
@@ -23,9 +23,9 @@ def alone(compound=MEDIUM, age=0, status=GREEN, n=1):
     return state
 
 
-def table_of(p, **options):
-    actions, value = policies.single_car_table(p, **options)
-    return ActionTable(actions[None, ..., 0]), value
+def table_of(p):
+    actions, value = policies.single_car_table(p)
+    return ActionTable(actions[None]), value
 
 
 # P1
@@ -101,30 +101,6 @@ def test_p2_the_mean_of_the_simulations_is_the_value(name):
     assert abs(H.mean() + value[1, SOFT, 0, 0, GREEN, 0]) < 4 * error
 
 
-@pytest.mark.parametrize("kind", monte_carlo.KNOWS)
-def test_p5_a_car_alone_gains_what_the_tables_say(kind):
-    """The same races with and without knowing the status of the lap about to run. Margin: 4 errors of
-    the mean of the paired differences."""
-    p, n, at_once = single_car("2026_hungaroring"), 3_000, 300
-    groups = np.array(monte_carlo.KNOWS[kind])
-    late, before = table_of(p)
-    told, after = policies.single_car_table(p, knows=groups)
-    gains = []
-    each = replace(p, status_changes=np.repeat(p.status_changes, at_once, axis=0))
-    for scenarios in np.split(np.arange(n), n // at_once):
-        state = alone(n=at_once)
-        status = monte_carlo.track_statuses(state, each, SEED, scenarios)
-        tables = monte_carlo.known_tables(told, groups[status])
-        knows = ActionTable(tables, np.arange(at_once)[:, None])
-        times = [simulate(state, policy, p, SEED, scenarios).H[:, 0] for policy in (late, knows)]
-        gains.append(times[0] - times[1])
-    gains = np.concatenate(gains)
-    start_cell = (1, MEDIUM, 0, 0, GREEN, 0)
-    expected = after[start_cell] - before[start_cell]
-    assert expected > 0
-    assert abs(gains.mean() - expected) < 4 * gains.std() / np.sqrt(n)
-
-
 # P3
 
 
@@ -140,7 +116,7 @@ def always(table, laps, final, broken=None):
         new, age = np.where(stops, fits, c), np.where(stops, 0, e)
         used = np.where(new != c, 1, u)
         after = [
-            good[new, np.minimum(age + 1, ages - 1), used, s, np.where(s == z, np.minimum(z_age + 1, spans - 1), 1)]
+            good[new, np.minimum(age + 1, ages - 1), used, s, np.where(s == z, np.minimum(z_age + 1, spans - 1), 0)]
             for s in range(3)
         ]
         good = np.logical_and.reduce(after)
@@ -153,9 +129,7 @@ def always(table, laps, final, broken=None):
 def test_p3_every_table_uses_two_compounds_and_respects_the_oldest_tyre(name):
     config, laps = files.load_config(name), CIRCUITS[name]
     mean = policies.mean_parameters(config, laps)
-    tables = [policies.single_car_table(mean)[0], policies.single_car_table(mean, knows=(0, 1, 2))[0]]
-    tables = [t[..., g] for t in tables for g in range(t.shape[-1])]
-    tables += list(policies.rival_tables(config, laps))
+    tables = [policies.single_car_table(mean)[0], *policies.rival_tables(config, laps)]
     shape = tables[0].shape[1:4]
     two = np.broadcast_to(np.arange(2) == 1, shape)
     past = np.zeros(shape, bool)
@@ -174,7 +148,7 @@ def test_the_tables_of_the_rivals_are_different_draws():
     assert len({table.tobytes() for table in tables}) == policies.RIVAL_TABLES
     np.testing.assert_array_equal(tables, policies.rival_tables(config, laps))  # always the same
     # Without errors in the file, there is nothing to draw: all of them are the mean table.
-    mean = policies.single_car_table(policies.mean_parameters(config, laps))[0][..., 0]
+    mean = policies.single_car_table(policies.mean_parameters(config, laps))[0]
     exact = policies.rival_tables(policies._without_errors(config), laps)
     assert (exact == mean).all()
 

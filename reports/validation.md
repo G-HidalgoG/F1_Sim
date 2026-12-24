@@ -1,10 +1,10 @@
 # Validation with real races (M3)
 
-**Result: the simulator does not beat either of the two references.** It is level with "everyone finishes where they started" and worse, about at the size of the error, than the historical frequencies by place on the grid. As agreed, nothing was adjusted after seeing it. It was repeated after correcting the rate of retirements (below) and in Block 8, with the policy of the rivals and the real starting tyres instead of the provisional strategy. The conclusion was the same both times. The figures here are those of Block 8, except in the study of the causes.
+**Result: the simulator does not beat either of the two references.** It is level with "everyone finishes where they started" and worse, by about one error, than the historical frequencies by place on the grid. As agreed, nothing was adjusted after seeing it. It was repeated after correcting the rate of retirements (below) in Block 8, with the policy of the rivals and the real starting tyres instead of the provisional strategy, and in Block 15, where the cars know the track status before deciding. The conclusion was the same every time. The figures here are those of Block 15, except in the study of the causes.
 
 Two races say little: the errors are large, and this does not prove that the simulator is worse either.
 
-Run on 2026-12-24 with `python main.py race --circuit <circuit> --validate`, 10,000 races, seed 0. With seed 1 the mean scores change by 0.006 at most.
+Run on 2026-12-24 with `python main.py race --circuit <circuit> --validate`, 10,000 races, seed 0. With seed 1 the mean scores change by 0.007 at most.
 
 ## What comes from the race that is predicted
 
@@ -32,15 +32,15 @@ For each car, the ranked probability score: how far the predicted probabilities 
 | Mean score | Simulator | Reference | Difference | Beaten |
 |---|---|---|---|---|
 | **Where they started** | | | | |
-| Hungary | 2.29 | 2.45 | -0.16 ± 0.71 | |
+| Hungary | 2.28 | 2.45 | -0.17 ± 0.72 | |
 | Spielberg | 1.84 | 1.82 | +0.03 ± 0.73 | |
-| Both | 2.07 | 2.14 | **-0.07 ± 0.51** | **No** |
+| Both | 2.06 | 2.14 | **-0.07 ± 0.51** | **No** |
 | **Historical frequencies** | | | | |
-| Hungary | 2.29 | 2.02 | +0.27 ± 0.27 | |
+| Hungary | 2.28 | 2.02 | +0.27 ± 0.27 | |
 | Spielberg | 1.84 | 1.73 | +0.12 ± 0.27 | |
-| Both | 2.07 | 1.87 | **+0.20 ± 0.19** | **No** |
+| Both | 2.06 | 1.87 | **+0.19 ± 0.19** | **No** |
 
-With the provisional strategy of Block 6, the differences of both races were -0.06 ± 0.51 and +0.21 ± 0.19.
+The differences of both races were -0.07 ± 0.51 and +0.20 ± 0.19 in Block 8, and -0.06 ± 0.51 and +0.21 ± 0.19 with the provisional strategy of Block 6.
 
 The historical frequencies come from the other 92 races of 2023 to 2026, wet ones and later ones included. The seasons before 2026 had 20 cars, so places 21 and 22 have little history.
 

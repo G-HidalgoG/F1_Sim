@@ -11,10 +11,6 @@ from pitwall.state import ACTION_COMPOUND, CONTINUE, GREEN, NO_STOP
 RIVAL_TABLES = 50  # assumption
 RIVAL_SEED = 0x52495641  # of the draws of their tables, apart from those of any race
 
-# What a car knows of the status of the lap about to run, as a group per status: those in the same
-# group cannot be told apart. Only the measurement of the delay (P5) uses another one than `LATE`.
-LATE = (0, 0, 0)  # nothing: only that of the lap before
-
 ONE_COMPOUND = 1e6  # s: lost by a car that ends without having used two compounds
 
 
@@ -27,16 +23,15 @@ def rival_tables(config: dict, laps: int) -> np.ndarray:
     """Actions of `RIVAL_TABLES` tables, each with one draw of the parameters: teams do not agree on
     which strategy is better either."""
     drawn = calibration.race_parameters(config, laps, RIVAL_SEED, np.arange(RIVAL_TABLES))
-    return np.stack([single_car_table(drawn, n)[0][..., 0] for n in range(RIVAL_TABLES)])
+    return np.stack([single_car_table(drawn, n)[0] for n in range(RIVAL_TABLES)])
 
 
-def single_car_table(parameters, scenario=0, car=0, knows=LATE):
+def single_car_table(parameters, scenario=0, car=0):
     """The actions that make the race of a car alone shortest on average, and minus the mean time that
     is left with them, both by state: `[lap, compound, age, u, z, z_age]`.
 
-    `actions` has one more dimension, the group of `knows` of the lap about to run; with `LATE` there
-    is only one. `scenario` chooses one of the draws of the parameters. The pace of the `car` counts
-    for the time, but not for the actions. The last age and the last `z_age` hold for the older ones.
+    `scenario` chooses one of the draws of the parameters. The pace of the `car` counts for the time,
+    but not for the actions. The last age and the last `z_age` hold for the older ones.
     """
     p, laps = parameters, parameters.laps
 
@@ -62,7 +57,7 @@ def single_car_table(parameters, scenario=0, car=0, knows=LATE):
         np.full(3, np.nan) if p.neutral_lap is None else values(p.neutral_lap, 1),
     )
     losses = np.array([pit_time_lost(status, loss) for status in range(3)])
-    return _backwards(times, losses, oldest, np.ascontiguousarray(changes), np.array(knows))
+    return _backwards(times, losses, oldest, np.ascontiguousarray(changes))
 
 
 def _without_errors(entry):
@@ -86,12 +81,12 @@ def _fill_times(times, base, fuel, compound_pace, wear, neutral_lap):
 
 
 @njit
-def _backwards(times, losses, oldest, changes, knows):
+def _backwards(times, losses, oldest, changes):
     """Backward recursion over the laps. It is longer than 45 lines to keep it next to the formula of
-    the spec: the best action for each group of statuses, and the mean over the groups."""
+    the spec: the best action with the status of the lap, and the mean over those of the next one."""
     laps, compounds, ages, statuses = times.shape[0] - 1, *times.shape[1:]
-    spans, groups, n_actions = changes.shape[1], knows.max() + 1, len(ACTION_COMPOUND)
-    actions = np.zeros((laps + 1, compounds, ages, 2, statuses, spans, groups), np.int8)
+    spans, n_actions = changes.shape[1], len(ACTION_COMPOUND)
+    actions = np.zeros((laps + 1, compounds, ages, 2, statuses, spans), np.int8)
     value = np.zeros((laps + 2, compounds, ages, 2, statuses, spans))
     value[laps + 1, :, :, 0] = -ONE_COMPOUND
     reward = np.empty((n_actions, statuses))
@@ -111,32 +106,17 @@ def _backwards(times, losses, oldest, changes, knows):
                         reward[CONTINUE] = -np.inf
                     for z in range(statuses):
                         for z_age in range(spans):
-                            chance = changes[z, z_age]
-                            total = 0.0
-                            for g in range(groups):
-                                of_group = 0.0
+                            spent = min(z_age + 1, spans - 1)  # laps in `z`, this one included
+                            best, action = -np.inf, CONTINUE
+                            for a in range(n_actions):
+                                c2, e2, u2 = tyres[a]
+                                total = reward[a, z]
                                 for new_z in range(statuses):
-                                    if knows[new_z] == g:
-                                        of_group += chance[new_z]
-                                best, action = -np.inf, CONTINUE
-                                for a in range(n_actions):
-                                    mean = 0.0
-                                    for new_z in range(statuses):
-                                        if knows[new_z] != g:
-                                            continue
-                                        # Drawn parameters may allow what is impossible with these,
-                                        # and it needs an action too.
-                                        weight = chance[new_z] / of_group if of_group > 0 else 1.0
-                                        if weight == 0:
-                                            continue
-                                        after = min(z_age + 1 if new_z == z else 1, spans - 1)
-                                        c2, e2, u2 = tyres[a]
-                                        later = value[t + 1, c2, e2, u2, new_z, after]
-                                        mean += weight * (reward[a, new_z] + later)
-                                    if mean > best:
-                                        best, action = mean, a
-                                actions[t, c, e, u, z, z_age, g] = action
-                                if of_group > 0:
-                                    total += of_group * best
-                            value[t, c, e, u, z, z_age] = total
+                                    after = spent if new_z == z else 0
+                                    later = value[t + 1, c2, e2, u2, new_z, after]
+                                    total += changes[z, spent, new_z] * later
+                                if total > best:
+                                    best, action = total, a
+                            actions[t, c, e, u, z, z_age] = action
+                            value[t, c, e, u, z, z_age] = best
     return actions, value

@@ -1,4 +1,4 @@
-"""The compiled core against the NumPy reference: N1 to N3."""
+"""The compiled core against the NumPy reference: N1 to N3. E6, for both."""
 
 import itertools
 import os
@@ -188,6 +188,65 @@ def test_unknown_losses_and_old_tyres_are_told():
             p = parameters(oldest_tyre=np.full(3, oldest))
             core_numba.simulate(start([0, 5]), policy, p, SEED, [0])
         assert bool(told) == warns
+
+
+# E6
+
+
+def run_with_stops(simulate, policy, p, scenarios):
+    """Final time of a car alone, and the laps on which `policy` stops, (N, T + 1)."""
+    grid = start([0.0], n=len(scenarios))
+    stops = np.zeros((len(scenarios), 1, p.laps + 1), np.int8)
+    if simulate is core_numba.simulate:
+        return simulate(grid, policy, p, SEED, scenarios, stops=stops).H[:, 0], stops[:, 0]
+
+    def recorded(state):
+        actions = policy(state)
+        stops[:, :, state.t] = actions != CONTINUE
+        return actions
+
+    return simulate(grid, recorded, p, SEED, scenarios).H[:, 0], stops[:, 0]
+
+
+BOTH = pytest.mark.parametrize("simulate", [core.simulate, core_numba.simulate], ids=["numpy", "numba"])
+
+
+@BOTH
+@pytest.mark.parametrize("status", [GREEN, VSC, SAFETY_CAR])
+def test_e6_the_status_that_a_policy_sees_is_that_of_the_lap(simulate, status):
+    """A car alone that stops on every lap where it sees `status`, with random changes. Ending the
+    race on each lap gives the time of all of them."""
+    n, laps = 60, 20
+    actions = np.zeros((1, laps + 1, 3, 2, 2, 3, 1), np.int8)
+    actions[..., status, :] = PIT_HARD
+    lap_time, loss = np.array([90.0, 120, 135]), np.array([20.0, 12, 11])
+    changes = {"wear": np.zeros(3), "noise_deviation": 0.0, "retirement": 0.0, "delay_median": 0.0}
+    p, before = everything(typical_loss=loss, neutral_lap=lap_time, **changes), np.zeros(n)
+    for lap in range(1, laps + 1):
+        shorter = replace(p, laps=lap)
+        H, stops = run_with_stops(simulate, ActionTable(actions), shorter, np.arange(n))
+        time, saw = H - before, stops[:, lap] == 1
+        np.testing.assert_allclose(time[saw], lap_time[status] + loss[status])
+        others = np.delete(lap_time, status)
+        assert np.isclose(time[~saw][:, None], others).any(axis=1).all()
+        before = H
+    assert 0 < stops.sum() < n * laps
+
+
+@BOTH
+@pytest.mark.parametrize("status", [VSC, SAFETY_CAR])
+def test_e6_a_stop_on_the_first_neutralized_lap_has_the_reduced_loss(simulate, status):
+    """The neutralization covers laps 5 and 6, and the car stops as soon as it sees it."""
+    changes = np.zeros((3, 5, 3))
+    changes[:, :, GREEN] = 1
+    changes[GREEN, 4] = changes[status, 1] = np.eye(3)[status]
+    actions = np.zeros((1, 9, 3, 2, 2, 3, 2), np.int8)
+    actions[..., status, 0] = PIT_HARD
+    p = parameters(laps=8, status_changes=changes)
+    H, stops = run_with_stops(simulate, ActionTable(actions), p, np.arange(2))
+    assert np.flatnonzero(stops[0]).tolist() == [5]
+    tyres = 0.08 * (0 + 1 + 2 + 3) + 0.08 * (2 + 3)  # laps 1 to 4, and 7 and 8 on the new ones
+    np.testing.assert_allclose(H, 6 * 90 + tyres + 2 * p.neutral_lap[status] + p.typical_loss[status])
 
 
 # N2

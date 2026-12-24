@@ -23,8 +23,8 @@ def advance_lap(state, actions, parameters, seed, scenarios):
     """Run lap `state.t` and return the state at the start of the next one.
 
     `actions` has shape (N, C); those of retired cars must be valid but have no effect. `scenarios`
-    holds the N scenario numbers. The track status of the lap is drawn before the stops, so the
-    actions were decided without knowing it.
+    holds the N scenario numbers. The track status of the lap is that of `state`, so the actions were
+    decided knowing it; the last step draws that of the next one.
     """
     shape = state.H.shape
     if np.shape(actions) != shape or len(scenarios) != shape[0]:
@@ -34,17 +34,17 @@ def advance_lap(state, actions, parameters, seed, scenarios):
     compounds = ACTION_COMPOUND[np.asarray(actions)]
     stops = (compounds != NO_STOP) & (state.alive == 1)
 
-    z, z_age = _track_status(state, parameters, seed, scenarios)
     c, e, u = _fit_tyres(state, compounds, stops)
-    times, r = _lap_times(state, c, e, z, stops, parameters, seed, scenarios)
+    times, r = _lap_times(state, c, e, stops, parameters, seed, scenarios)
     arrivals = state.H + times
-    _resolve_encounters(arrivals, state, z, stops, parameters, seed, scenarios)
+    _resolve_encounters(arrivals, state, stops, parameters, seed, scenarios)
     alive = _retirements(state, parameters, seed, scenarios)
 
     if np.any((state.alive == 1) & (e > np.asarray(parameters.oldest_tyre)[c])):
         warnings.warn("tyres older than any in the data: their wear is extrapolated", stacklevel=2)
     e = e + state.alive  # both int16 and int8, so the type does not change
-    return State(arrivals, c, e, u, alive, z, z_age + np.int16(1), state.t + 1, r)
+    z, z_age = _next_track_status(state, parameters, seed, scenarios)
+    return State(arrivals, c, e, u, alive, z, z_age, state.t + 1, r)
 
 
 def _per_scenario(values, n, dimensions=0):
@@ -53,15 +53,15 @@ def _per_scenario(values, n, dimensions=0):
     return np.broadcast_to(values, (n, *values.shape[values.ndim - dimensions :]))
 
 
-def _track_status(state, p, seed, scenarios):
-    """Status of this lap, and the laps the track had already spent in it."""
-    z, z_age = state.z.copy(), state.z_age.copy()
+def _next_track_status(state, p, seed, scenarios):
+    """Status of the next lap, and the laps the track will have already spent in it."""
+    z, z_age = state.z.copy(), state.z_age + np.int16(1)
     if p.status_changes is None:
         return z, z_age
     changes = _per_scenario(p.status_changes, len(z), 3)
     for n, scenario in enumerate(scenarios):
-        w = uniform(seed, scenario, 0, state.t, TRACK)
-        z[n] = track.next_status(w, state.z[n], state.z_age[n], changes[n])
+        w = uniform(seed, scenario, 0, state.t + 1, TRACK)
+        z[n] = track.next_status(w, state.z[n], z_age[n], changes[n])
         if z[n] != state.z[n]:
             z_age[n] = 0
     return z, z_age
@@ -75,14 +75,14 @@ def _fit_tyres(state, compounds, stops):
     return c, e, u
 
 
-def _lap_times(state, c, e, z, stops, p, seed, scenarios):
+def _lap_times(state, c, e, stops, p, seed, scenarios):
     """Time of each car on this lap, without the encounters on track, and its noise.
 
     Under a neutralization every car takes the same, except for the loss of the stops and, behind
     the safety car, the gaps that close, with no lap faster than a green one. The noise goes on, to
     be there when the track is green.
     """
-    shape = state.H.shape
+    shape, z = state.H.shape, state.z
     base, fuel = np.broadcast_to(p.base, shape), np.broadcast_to(p.fuel, shape)
     deviation = np.broadcast_to(p.noise_deviation, shape)
     pace, wear, loss = (
@@ -150,7 +150,7 @@ def _time_closed(state, p):
     return closed
 
 
-def _resolve_encounters(arrivals, state, z, stops, p, seed, scenarios):
+def _resolve_encounters(arrivals, state, stops, p, seed, scenarios):
     """Correct the arrivals of the cars that reach another one without being able to pass it.
 
     From front to back, each car meets those that were ahead of it, starting with the nearest. It
@@ -168,7 +168,7 @@ def _resolve_encounters(arrivals, state, z, stops, p, seed, scenarios):
                 if stops[n, ahead]:
                     continue
                 margin = A[ahead] - A[i]
-                if margin > 0 and z[n] == GREEN:
+                if margin > 0 and state.z[n] == GREEN:
                     w = uniform(seed, scenarios[n], i, state.t, OVERTAKING, ahead)
                     if w < track.overtake_probability(margin, midpoint[n], spread[n]):
                         continue
