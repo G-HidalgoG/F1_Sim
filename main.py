@@ -1,14 +1,16 @@
 """Entry point. `data` downloads a race once, stores it, and builds its lap table, or downloads the
 results and neutralizations of several seasons. `calibrate` fits the parameters of a circuit on them
 and writes them in `configs/`. `race` simulates full races of a calibrated circuit. `compare` plays
-races with the decision engines, or shows one of them lap by lap."""
+races with the decision engines, or shows one of them lap by lap. `pitwall` follows a real race and
+recommends an action on each lap."""
 
 import argparse
+import time
 
 import numpy as np
 import pandas as pd
 
-from pitwall import calibration, monte_carlo
+from pitwall import calibration, monte_carlo, policies, tracking
 from pitwall.engines import compare, rollout
 from pitwall.io import files, jolpica_source, openf1_source
 
@@ -66,7 +68,11 @@ def main():
         help="compare the stops with the real ones, always with 200 races",
     )
     add_compare(commands)
+    add_pitwall(commands)
     args = parser.parse_args()
+    if args.command == "pitwall":
+        run_pitwall(args, parser)
+        return
     if args.command == "compare":
         run_compare(args, parser)
         return
@@ -105,6 +111,15 @@ def add_compare(commands):
     parser.add_argument(
         "--engines", nargs="+", choices=others, default=others, help="to compare with M0"
     )
+
+
+def add_pitwall(commands):
+    parser = commands.add_parser("pitwall", help="follow a real race of 2026 with a car")
+    parser.add_argument("--race", choices=CALIBRATED, required=True)
+    parser.add_argument("--car", type=int, required=True, help="its number")
+    parser.add_argument("--seed", type=int, default=0, help="of the simulations of M2")
+    parser.add_argument("--time", type=float, default=5.0, help="limit per lap, in seconds")
+    parser.add_argument("--repeat", type=int, metavar="LAP", help="take a saved decision again")
 
 
 def run_data(circuit, refresh):
@@ -346,6 +361,173 @@ def show_checks(race, seed, time_limit):
     print("\nX8, decisions of M2 that change when it takes one draw of the parameters as exact:")
     print(changes.groupby("first_lap")[["other_stop", "other_compound"]].mean().round(3).to_string())
     print("All:", changes[["other_stop", "other_compound"]].mean().round(3).to_dict())
+
+
+def run_pitwall(args, parser):
+    if not 0 <= args.seed <= compare.LAST_SEED:
+        parser.error("--seed must be between 0 and 2**32 - 2")
+    race = f"{YEAR}_{args.race}"
+    if args.repeat is not None:
+        repeat_decision(f"{race}_car{args.car}_seed{args.seed}", args, parser)
+        return
+    raw, config, earlier = load_before_race(race)
+    cars = list(config["lap_time"]["base"]["cars"])
+    if args.car not in cars:
+        parser.error(f"--car must be one of {cars}")
+    show_origins(race, args, config, earlier)
+    follow_race(race, raw, config, cars.index(args.car), args)
+
+
+def load_before_race(race):
+    """Raw tables of a race, the file of its circuit with the pace of the cars in the races run before
+    it, and those races."""
+    raw = files.load_raw(race)
+    start = raw["laps"]["date_start"].min()
+    others = [name for name in files.stored_races() if name != race]
+    earlier = [r for r in others if files.load_raw(r)["laps"]["date_start"].min() < start]
+    pace = calibration.pace_in_races({name: files.load_lap_table(name) for name in earlier})
+    cars = sorted(raw["results"]["driver_number"])
+    if missing := sorted(set(cars) - set(pace.index)):
+        raise ValueError(f"no pace in the earlier races for cars {missing}")
+    return raw, calibration.with_other_pace(files.load_config(race), pace.loc[cars]), earlier
+
+
+def show_origins(race, args, config, earlier):
+    pace = config["lap_time"]["base"]["cars"][args.car]
+    print(f"{race}, car {args.car}, seed {args.seed}\n")
+    print("WARNING: the parameters of the circuit (fuel, tyres, pit loss, traffic, overtaking, noise, and")
+    print("the level of the pace) come from this same race, because there is only one. How often there")
+    print("are neutralizations and retirements comes from whole seasons, with later races. So this is not")
+    print("a clean test.")
+    print(f"Pace of each car before the start: from {len(earlier)} earlier races ({', '.join(earlier)}).")
+    print("During the race, it is corrected with the clean laps already seen.")
+    print(f"Pace of car {args.car} before the start: {pace['value']:.2f} ± {pace['error']:.2f} s\n")
+
+
+def follow_race(race, raw, config, car, args):
+    """One recommendation per lap, from the real state of the race on that lap."""
+    laps, cars = int(raw["results"]["laps"].max()), list(config["lap_time"]["base"]["cars"])
+    table = files.load_lap_table(race)  # the whole race: only for what the team did
+    moments = tracking.decision_moments(raw, args.car)
+    mean = policies.mean_parameters(config, laps)
+    tables = rollout.believed_tables(config, laps)
+    seed = compare.seed_of_engine(args.seed, 0)
+
+    def decide(lap):
+        started = time.perf_counter()
+        known = tracking.known_at(raw, moments[lap])
+        seen = calibration.build_lap_table(race, known)
+        tracked = tracking.track(known, seen, cars, args.car, lap, moments, mean)
+        now = tracking.correct_pace(config, seen[seen["clean"]])
+        model = rollout.Model(now, laps, car, tables)
+        model.prepare(seed)
+        left = args.time - (time.perf_counter() - started)
+        advice = tracking.advise(tracked.state, car, model, left, seed)
+        return tracked, now, model, advice, time.perf_counter() - started
+
+    decide(moments.index[0])  # to compile
+    print(LEGEND)
+    rows, saved, seconds, predicted, missing, short = [], [], [], [], [], 0
+    for lap in moments.index:
+        tracked, now, model, advice, spent = decide(lap)
+        real = tracking.real_action(table, args.car, lap)
+        loss = mean.typical_loss[0, tracked.state.z[0]]
+        out = tracking.after_pitting(tracked.state, car, loss, cars)
+        rows.append(tracking.describe(tracked.state, car, advice, out, tracked.missing, real))
+        print_row(rows[-1], header=len(rows) % 20 == 1)
+        saved.append(tracking.pack(tracked.state, now, advice, out, tracked.missing))
+        seconds.append(spent)
+        found = tracking.predict(tracked.state, model, seed).assign(car=cars)
+        predicted.append(found[tracked.state.alive[0] == 1])
+        missing += tracked.missing
+        short += not advice.calibrated.enough
+    show_summary(pd.DataFrame(rows), seconds, short, args)
+    pace = now["lap_time"]["base"]["cars"][args.car]
+    print(f"Pace of car {args.car} at the end: {pace['value']:.2f} ± {pace['error']:.2f} s")
+    show_tracking(raw["results"], pd.concat(predicted), pd.Series(missing, dtype=int))
+    name = f"{race}_car{args.car}_seed{args.seed}"
+    path = files.save_decisions(name, {"laps": laps, "config": config, "decisions": saved})
+    print(f"\nDecisions saved in {path.relative_to(files.DECISIONS_DIR.parents[1])}. To repeat one:")
+    print(f"python main.py pitwall --race {args.race} --car {args.car} --seed {args.seed} --repeat <lap>")
+
+
+LEGEND = """Each row is the decision for the start of a lap, taken before the pit entry, when the car ends the
+second sector of the previous lap: a stop on lap 20 enters the pits at the end of lap 19, and lap 20
+is the first one on the new tyres. It always starts from the real race, not from the advice before.
+`pos`, `ahead`, and `behind` (s) are estimated at the line. `if it pits` is the position in which the
+car would come out if it stopped now, and the cars just ahead and just behind, from those gaps and the
+mean pit loss, if no other car stops. RECOMMENDED is what M2 says with the calibrated traffic.
+`advantage` is what it gains over the `second` option, in points, with the error of the simulation;
+`~` marks one too small to count. M2 compares with the plan of the base policy and not with the second
+option, so a marked action may leave that plan or follow it. `easy traffic` is what M2 says if
+following and overtaking were easier, and `agree` tells if both say the same (`tyre`: both stop, but
+for different tyres). `doubtful` are the cars with doubtful or missing data, whose place is an
+estimate from the last that is known.
+"""
+
+
+def print_row(row, header):
+    widths = (3, 3, 6, 6, 9, 10, 11, 11, 15, 10, 12, 15, 5, 10, 8)
+    if header:
+        print("  ".join(name.strip().ljust(width) for name, width in zip(row, widths)))
+    print("  ".join(str(value).ljust(width) for value, width in zip(row.values(), widths)), flush=True)
+
+
+def show_summary(rows, seconds, short, args):
+    def stops(column):
+        """Laps in a row with the same stop go together."""
+        laps, action = rows["lap"], rows[column]
+        block = ((action != action.shift()) | (laps.diff() != 1)).cumsum()
+        found = []
+        for _, some in laps[action != compare.ACTION_NAMES[0]].groupby(block):
+            first, last = some.iloc[0], some.iloc[-1]
+            found.append(f"{first}{f' to {last}' if last > first else ''} ({action[some.index[0]]})")
+        return ", ".join(found) or "none"
+
+    print("\nLaps with a recommended stop:", stops("RECOMMENDED"))
+    print("Laps with a stop with easy traffic:", stops("easy traffic"))
+    print("Real stops of the team:", stops("team did"))
+    counts = rows["agree"].value_counts()
+    print(f"Both models of traffic agree on {counts.get('yes', 0)} of {len(rows)} laps", end="")
+    print(f"; they disagree on stopping on {counts.get('NO', 0)}, and only on the tyre on {counts.get('tyre', 0)}")
+    stop, real = (rows[c] != compare.ACTION_NAMES[0] for c in ("RECOMMENDED", "team did"))
+    back = stop & ~real & ~stop.shift(-1, fill_value=True)
+    print("Recommended stops taken back on the next lap, without a stop of the team:", int(back.sum()))
+    print(f"Laps where M2 asked for more scenarios than it could use: {short} of {len(rows)}. There, the")
+    print("guarantee of its selection does not hold.")
+    print(f"Time per lap, everything included: mean {np.mean(seconds):.2f} s, ", end="")
+    print(f"95% {np.quantile(seconds, 0.95):.2f} s, limit {args.time:g} s")
+
+
+def show_tracking(results, predicted, missing):
+    """How often the predicted positions came true, and the cars whose data were not complete."""
+    final = predicted["car"].map(results.set_index("driver_number")["position"])
+    inside = final.between(predicted["low"], predicted["high"])
+    print(f"Final position of all the cars, predicted on each lap: inside its interval {inside.mean():.0%}")
+    print(f"of the times; the simulator said {predicted['said'].mean():.0%}")
+    laps = ", ".join(f"car {car}: {n}" for car, n in missing.value_counts().items()) or "none"
+    print("Laps with doubtful or missing data of a car, also while it is in the pits:", laps)
+
+
+def repeat_decision(name, args, parser):
+    try:
+        saved = files.load_decisions(name)
+    except FileNotFoundError as error:
+        parser.error(str(error))
+    decisions = {decision["lap"]: decision for decision in saved["decisions"]}
+    if args.repeat not in decisions:
+        parser.error(f"--repeat must be a lap between {min(decisions)} and {max(decisions)}")
+    decision, config, laps = decisions[args.repeat], saved["config"], saved["laps"]
+    car = list(config["lap_time"]["base"]["cars"]).index(args.car)
+    state, now = tracking.unpack(decision, config)
+    model = rollout.Model(now, laps, car, rollout.believed_tables(config, laps))
+    seed = compare.seed_of_engine(args.seed, 0)
+    advice, same = tracking.repeat(decision, car, model, seed)
+    table = files.load_lap_table(f"{YEAR}_{args.race}")
+    real = tracking.real_action(table, args.car, args.repeat)
+    out, missing = decision["after_pitting"], decision["doubtful"]
+    print_row(tracking.describe(state, car, advice, out, missing, real), header=True)
+    print("\nThe same as the saved decision, to the last digit:", "yes" if same else "NO")
 
 
 def run_validation(circuit, seed, n):

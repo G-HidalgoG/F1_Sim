@@ -74,7 +74,7 @@ The search is over sequences of actions, not over states, because the next state
 
 ## How they are compared
 
-1. A fixed collection of starting states, taken from simulated races where every car follows its policy, ours the base one: 160 per circuit, at the start of lap 2 and after 1/4, 1/2, and 3/4 of the race, with the cars taking turns. Races where our car has already retired are skipped. Real states are added in Block 11.
+1. A fixed collection of starting states, taken from simulated races where every car follows its policy, ours the base one: 160 per circuit, at the start of lap 2 and after 1/4, 1/2, and 3/4 of the race, with the cars taking turns. Races where our car has already retired are skipped.
 2. From each one, the engine plays the race to the end, deciding on every lap. Rivals and randomness are the same for all engines.
 3. Same compute time per decision.
 4. Report the mean of $G$ minus that of M0, with its interval, and the time per decision.

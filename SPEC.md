@@ -60,6 +60,8 @@ Keep one thin entry point: `main.py`.
 
 `python main.py compare --circuit <circuit>` compares the engines M1 and M2 with the base policy, M0, in 160 simulated races, and prints the difference of the mean value with its interval, the same in places, M2 against M1, and the time per decision (`specs/engines.md`). `--reality easy_traffic` and `--reality wider_errors` change what really happens, but not what the engine believes. `--car <number>` prints instead one race lap by lap with M2, next to the same race with the base policy; `--scenario <number>` chooses the race. `--checks` prints X3 and X8. `--races`, `--engines`, and `--time` change the number of races, the engines, and the time limit per decision. `--seed`, between 0 and 2^32 - 2, changes the races. It needs the same data as `race`.
 
+`python main.py pitwall --race <circuit> --car <number>` follows the stored race of 2026 of one of the two calibrated circuits, Hungary or Spielberg, with one car, and prints one row per lap: position, gaps, tyre and age, track status, the position in which the car would come out if it stopped, the action that M2 recommends, its advantage with its error, the second option, what M2 says with easy traffic, whether both agree, what the team did, and the cars with doubtful data. It says on screen that the parameters of the circuit come from the same race. `--time` is the limit per lap and `--seed`, between 0 and 2^32 - 2, changes the simulations. The decisions are saved in `results/pitwall/`, and `--repeat <lap>` takes one of them again and says whether it gives the same. It needs the stored races.
+
 Specs, one per area. Open only the ones the block asks for:
 - [State](./specs/state.md) — common contract: state, actions, interface, and randomness. It prevails over the others.
 - [Data](./specs/data.md) — sources, cleaning, and calibration.
@@ -81,7 +83,7 @@ Specs, one per area. Open only the ones the block asks for:
 | `pitwall/monte_carlo.py` | logic | state, parameters, N | counts |
 | `pitwall/policies.py` | logic | parameters | action table |
 | `pitwall/engines/*` | logic | state, car, model, time, seed | recommendation |
-| `pitwall/tracking.py` | logic | state and new data | state |
+| `pitwall/tracking.py` | logic | raw tables of a race, moment, car, parameters | state, corrected pace, recommendation with both models of traffic, and position after pitting |
 | `pitwall/io/*` | I/O | network or disk | tables and files |
 
 `car.py`, `track.py`, and `rng.py` are single-car functions, written once, decorated with `@njit`, and called the same way by every version of the core. The fallback, if Block 1 shows that this fails, is in `specs/compute.md`.
@@ -206,7 +208,7 @@ Build one block at a time, in the order they are listed (Block 13 goes between 5
 - **Parallel subtasks (optional):** none
 
 ### Block 12 — Live pitwall
-- **Goal:** replace the source with a live one. The source is chosen beforehand with `02_Change.md`.
+- **Goal:** replace the source with a live one. Show the age of the latest data, which only makes sense live. The source is chosen beforehand with `02_Change.md`.
 - **Depends on:** 11
 - **Context:** `specs/state.md`, `specs/pitwall.md`
 - **Files:** `pitwall/io/live.py`, `main.py`, `tests/test_live.py`
@@ -216,5 +218,5 @@ Build one block at a time, in the order they are listed (Block 13 goes between 5
 Blocks 9 and 10 are independent of each other and can run in parallel.
 
 ## 6. Final Smoke Test
-- **Run:** `python main.py race --circuit <circuit> -N 10000` and `python main.py pitwall --race <2026 race> --car <driver>`
+- **Run:** `python main.py race --circuit <circuit> -N 10000` and `python main.py pitwall --race <circuit> --car <number>`
 - **Expected:** the first gives a report with probabilities per position that add up to 1. The second goes through every lap with one recommendation per lap, within the time limit. Once Block 12 is done, the second is repeated with the live source.
