@@ -162,16 +162,60 @@ The halves take the 16 dry races of 2026 alternately; the rates come from all th
 | R6: races of the fit | Hungary | Spielberg |
 |---|---|---|
 | Overtakes, real | 41 | 39 |
-| Overtakes, simulated (95% interval) | 37 (20 to 65) | 38 (20 to 69) |
+| Overtakes, simulated (95% interval) | 30 (16 to 58) | 25 (12 to 48) |
 | Passes on odd laps, fitted on the even ones: real, predicted | 14, 17.5 | 9, 13.9 |
 | Passes on even laps, fitted on the odd ones: real, predicted | 14, 15.8 | 20, 16.9 |
 | Stops per car, real | 2.05 | 1.86 |
-| Stops per car, simulated | 2.07 | 2.04 |
+| Stops per car, simulated | 1.80 | 1.79 |
 
 1. **Overtakes are not compared with a race out of the fit.** There is only one race per circuit in 2026, and the values do not transfer. Laps out of the fit replace it.
-2. **The stops are not a prediction of the simulator.** Until Block 8 there is no policy. The one of the test splits the race into the number of equal stints that is fastest with the calibrated wear and pit loss.
+2. **Repeated in Block 8 with the policy of the rivals** and the real starting tyres, with the same margins. With the provisional policy, the simulated overtakes were 37 and 38, and the stops 2.07 and 2.04. Both are further from the real ones now, but still inside the margins. The table is computed with the wear and the pit loss of the same race.
 3. **Retirements support using only 2026.** With the rate of the four seasons, clearly lower, one of the halves is 3.2 deviations away and the test fails.
 4. **Yellow flags:** the real overtakes leave out the laps with a yellow flag, and the simulator has none. On both sides, the lap of a stop and the next one do not count.
+
+## Policy of the rivals (P4)
+
+**Decision: each rival follows one of 50 tables, drawn with the errors of the parameters** (option 2 of `specs/policies.md`). With a single table, cars that start on the same compound stop on the same lap much more often than the real ones. **But option 2 does not match the real races either:** the real share is below its central 95% in both circuits. As agreed, it is reported and nothing was tuned.
+
+`python main.py race --circuit <circuit> --stops`: 200 races, seed 0, from the real gaps and tyres after lap 1, with the 20 cars of each file.
+
+| First stops on the same lap | Hungary | Spielberg |
+|---|---|---|
+| Real | 3.8% (4 of 106 pairs) | 14.2% (15 of 106) |
+| One table: mean ± deviation between races | 94.9 ± 5.4% | 100 ± 0% |
+| 50 tables: mean (central 95%) | 18.8% (5.8 to 76.2) | 42.5% (24.9 to 100) |
+
+They are the pairs of cars that started on the same compound and both made their first stop on green. The simulated races without any such pair are left out: 11 to 23 of the 200, depending on the case.
+
+| Other figures, real and simulated with 50 tables | Hungary | Spielberg |
+|---|---|---|
+| Stops under a safety car or a VSC, real | 16.3% | 12.2% |
+| The same, simulated (central 95%) | 14.4% (0 to 57) | 14.1% (0 to 64) |
+| Stops per car, real | 2.15 | 2.05 |
+| The same, simulated (central 95%) | 1.80 (1.55 to 2.05) | 1.78 (1.50 to 2.00) |
+
+- **Why they still coincide too much:** the tables only differ by the errors of the parameters. The rivals do not look at the cars around them, and all of them know the same parameters of the circuit. The real cars also react to each other.
+- **They stop a bit less than the real ones:** in both circuits the real stops per car are above the central 95%. These figures count the 20 cars of the file; R6 counts the 22 of the race.
+- **Status of a real stop:** the one when the car enters the pits, from the time of its exit and its time in the pit lane. A yellow flag counts as green, because the simulator has none.
+
+## What it costs to know a neutralization one lap late (P5)
+
+**A VSC costs time and positions; a safety car does not.** Every car takes its turn in the same 4,000 races, with the table of the mean parameters and with one that knows the status of the lap about to run. The rivals never know it. Positive means that knowing it late costs. Same command, with `-N 4000`.
+
+| | Hungary, seconds | Hungary, positions | Spielberg, seconds | Spielberg, positions |
+|---|---|---|---|---|
+| **VSC**, per race | +1.12 ± 0.07 | +0.076 ± 0.007 | +0.73 ± 0.05 | +0.038 ± 0.006 |
+| VSC, per race with one | +2.10 ± 0.10 | +0.184 ± 0.010 | +1.43 ± 0.07 | +0.117 ± 0.008 |
+| **Safety car**, per race | -0.28 ± 0.03 | -0.031 ± 0.004 | -0.28 ± 0.02 | -0.040 ± 0.004 |
+| Safety car, per race with one | -0.57 ± 0.05 | -0.064 ± 0.008 | -0.57 ± 0.05 | -0.082 ± 0.008 |
+| **Both**, per race | +0.84 ± 0.07 | +0.036 ± 0.008 | +0.51 ± 0.05 | +0.007 ± 0.006 |
+| Both, per race with one | +1.22 ± 0.09 | +0.074 ± 0.010 | +0.80 ± 0.07 | +0.033 ± 0.008 |
+
+The seconds are those of the cars that finish. In the simulation, 66% of the races have a VSC and 48 to 49% a safety car.
+
+- **Why knowing about a safety car makes it worse.** It is not an error of the calculation: a car alone gains what the tables say, for the three cases (`tests/test_policies.py`), and with the safety car that is only 0.07 s per race. But the table does not know that the gaps close behind a safety car. For a car alone, stopping one lap later there costs nothing and leaves newer tyres, so when it knows that the safety car stays, it waits. In a race, the one that stops earlier recovers its loss while the gaps close. In a check with 1,200 races, most of the loss came from cars that waited one more lap.
+- **So the safety car figure measures the limit of the table more than the delay.** An engine that simulates the other cars could use that knowledge better. This does not tell how much.
+- **With a VSC**, a car alone gains 1.77 s per race in Hungary and 1.12 s in Spielberg. In the race it keeps about two thirds of it.
 
 ## Too many cars close together
 
@@ -280,4 +324,6 @@ None was tuned to make a test pass.
 | 4 laps | Age from which the probabilities do not change | There are few longer safety cars |
 | 40 scenarios, 3 deviations | R6, races out of the fit | Eight comparisons; a deviation from 40 samples is known within 11% |
 | 60 scenarios, 95% | R6, overtakes | Two comparisons |
+| 50 tables | Policy of the rivals | From `specs/policies.md`: an assumption |
+| 200 races, 2 errors | P4 | Set in `specs/policies.md` before seeing the result |
 | 0.5 stops | R6, stops | With more, the usual number of stops would be another one |

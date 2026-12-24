@@ -18,6 +18,8 @@ with $s=(c,e,u,z,z_{age})$. $z$ is the status of the previous lap, the only one 
 
 **Known limit.** A real team sees a neutralization during the lap before; here it is known one lap late. The table, the rivals, and the engines react too little to a VSC, which lasts one more lap only 27% of the time. A safety car always lasts a second lap, so it matters less there. Block 8 measures what the delay costs (P5), and the user decides before Block 14 whether to fix it.
 
+**Known limit.** The table is computed for a car alone, so it does not know that the gaps close behind a safety car. There it may stop one lap too late: a car that stops earlier recovers its loss while the gaps close. In P5, knowing about the safety car one lap earlier makes the result of the table worse, by 0.28 s per race in both circuits.
+
 ## Rivals' policy
 
 It is part of the simulator, not of the engine. Three options, from simplest to most complex:
@@ -29,6 +31,10 @@ It is part of the simulator, not of the engine. Three options, from simplest to 
 Our car always follows the table with the mean parameters.
 
 **Which one is used.** Among the pairs of cars that started on the same compound and made their first stop on green, the share that stopped on the same lap. The real share is compared with that of 200 races simulated with option 1 from the real gaps and compounds after lap 1, in Hungary and Spielberg. Option 2 is used only if, in either circuit, the real share is lower than the simulated mean by more than 2 errors. The error is the deviation of the share between simulated races, because the real one is a single race. Then the real share must be inside the central 95% of option 2 in both circuits; if it is not, it is reported and nothing is tuned.
+
+**Result (2026-12-24):** option 2 is used. With option 1, 95% of the pairs in Hungary and 100% in Spielberg make their first stop on the same lap, against 3.8% and 14.2% in the real races. The real share is also below the central 95% of option 2 in both circuits (5.8% to 76.2% and 24.9% to 100%). It is reported and nothing was tuned.
+
+**Known limit.** The rivals still stop on the same lap too often, because they do not react to each other.
 
 ## Tests
 

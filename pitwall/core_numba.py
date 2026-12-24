@@ -30,7 +30,8 @@ UNKNOWN_LOSS, OLD_TYRES = 1, 2  # what may go wrong in a scenario, one bit each
 class ActionTable:
     """Policy stored as an array, which compiled code can read. It also works as `policy(state)`.
 
-    `actions[plan, lap, compound, age, u, z]` is an action. The last age holds for the older ones.
+    `actions[plan, lap, compound, age, u, z, z_age]` is an action. The last age and the last `z_age`
+    hold for the older ones.
     `plan` says which plan each car follows in each scenario, (N, C); by default, the first one.
     """
 
@@ -40,7 +41,9 @@ class ActionTable:
     def __call__(self, state):
         plan = 0 if self.plan is None else self.plan
         age = np.minimum(state.e, self.actions.shape[3] - 1)
-        return self.actions[plan, state.t, state.c, age, state.u, state.z[:, None]]
+        z_age = np.minimum(state.z_age, self.actions.shape[6] - 1)
+        track_now = state.z[:, None], z_age[:, None]
+        return self.actions[plan, state.t, state.c, age, state.u, *track_now]
 
 
 class _Arrays(NamedTuple):
@@ -174,11 +177,12 @@ def _race(cars, z, z_age, first_lap, laps, table, plan, forced, p, n, seed, scen
 
     for t in range(first_lap, laps + 1):
         running = _sort_running(order[:running], H, alive)
+        span = min(z_age, table.shape[6] - 1)
         for i in range(n_cars):
             if t == first_lap and i == forced[0]:
                 action = forced[1]
             else:
-                action = table[plan[i], t, c[i], min(e[i], table.shape[3] - 1), u[i], z]
+                action = table[plan[i], t, c[i], min(e[i], table.shape[3] - 1), u[i], z, span]
             compound[i] = ACTION_COMPOUND[action] if alive[i] else NO_STOP
 
         w = uniform(seed, scenario, 0, t, TRACK)

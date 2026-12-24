@@ -55,6 +55,12 @@ def main():
         action="store_true",
         help="compare with the real result, with the pace of the cars in the other races",
     )
+    how.add_argument(
+        "--stops",
+        action="store_true",
+        help="compare the stops with the real ones, and measure what it costs to know a "
+        "neutralization one lap late",
+    )
     args = parser.parse_args()
     if args.command == "race" and args.N < 1:
         parser.error("-N must be at least 1")
@@ -68,6 +74,8 @@ def main():
         run_calibrate(args.circuit)
     elif args.validate:
         run_validation(args.circuit, args.seed, args.N)
+    elif args.stops:
+        run_stops(args.circuit, args.seed, args.N)
     else:
         run_race(args.circuit, args.seed, args.N, args.scenario)
 
@@ -167,14 +175,25 @@ def load_first_laps(without=None):
     return first_laps
 
 
-def run_race(circuit, seed, n, scenario):
+def load_race(circuit):
+    """Race of a calibrated circuit, from its real grid, and the cars that are left out."""
     config = files.load_config(f"{YEAR}_{circuit}")
     result, _ = load_grid(circuit)
     places = calibration.starting_places(result)
     cars = list(config["lap_time"]["base"]["cars"])
     start = calibration.fit_start(load_first_laps())
-    race = monte_carlo.Race(config, int(result["laps"].max()), places.loc[cars].rank(), start)
-    left_out = sorted(set(places.index) - set(cars))
+    places, laps = places.loc[cars].rank(), int(result["laps"].max())
+    race = monte_carlo.Race(config, laps, places, start, load_tyres(circuit))
+    return race, sorted(set(result["driver_number"]) - set(cars))
+
+
+def load_tyres(circuit):
+    return monte_carlo.starting_tyres(files.load_raw(f"{YEAR}_{circuit}")["stints"])
+
+
+def run_race(circuit, seed, n, scenario):
+    race, left_out = load_race(circuit)
+    cars = list(race.config["lap_time"]["base"]["cars"])
     print(f"{YEAR}_{circuit}: {race.laps} laps, {len(cars)} cars, seed {seed}")
     if left_out:
         print("Without clean laps to know their pace, so they do not race:", *left_out)
@@ -193,6 +212,22 @@ def run_race(circuit, seed, n, scenario):
     print("\nStops per car on each lap:", laps[laps > 0].round(3).to_dict())
 
 
+def run_stops(circuit, seed, n):
+    race, _ = load_race(circuit)
+    name = f"{YEAR}_{circuit}"
+    real, simulated = monte_carlo.compare_stops(
+        race, files.load_lap_table(name), files.load_raw(name), seed
+    )
+    print(f"{name}: stops of the real race, and of simulated ones from its gaps after lap 1")
+    print("together: pairs that started on the same compound and made their first stop on the same lap")
+    print("neutralized: stops under a safety car or a VSC\n\nreal:", pd.Series(real).round(3).to_dict())
+    for option, races in simulated.items():
+        found = races.describe(percentiles=[0.025, 0.975]).loc[["count", "mean", "std", "2.5%", "97.5%"]]
+        print(f"\nwith {option}:", found.round(3).to_string(), sep="\n")
+    print(f"\nCost of knowing the track status one lap late, {n} races:")
+    print(monte_carlo.cost_of_the_delay(race, seed, n).round(4).to_string())
+
+
 def run_validation(circuit, seed, n):
     race_name = f"{YEAR}_{circuit}"
     config = files.load_config(race_name)
@@ -205,7 +240,7 @@ def run_validation(circuit, seed, n):
         raise ValueError(f"no pace in the other races for cars {missing}")
     config = calibration.with_other_pace(config, pace.loc[places.index])
     start = calibration.fit_start(load_first_laps(without=circuit))
-    race = monte_carlo.Race(config, int(result["laps"].max()), places, start)
+    race = monte_carlo.Race(config, int(result["laps"].max()), places, start, load_tyres(circuit))
     final = result.set_index("driver_number")["position"]
     by_car, scores = monte_carlo.validate(race, final, others, seed, n)
     print(f"{race_name}: pace of the cars from {len(tables)} other races, {n} simulated races")

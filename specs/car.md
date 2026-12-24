@@ -18,6 +18,8 @@ This is **the only lap time function in the project**. The planner, the base pol
 
 Straight line: $g_c(e)=\alpha_c\,e$. A parabola did not predict stints left out of the fit better by more than the noise in any of the three races. Never extrapolate beyond the maximum age observed in the clean laps (`oldest_tyre` in `configs/`) without a warning.
 
+**Known limit.** The wear $\alpha_c$ is the same for every car, and it does not depend on how hard the driver pushes. To be tested after Block 14: wear per car, shrunk towards the average of all of them, and judged by how well it predicts stints left out of the fit.
+
 ## Pit stop
 
 The time lost is $L(z)+\text{delay}$.

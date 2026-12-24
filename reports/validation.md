@@ -1,10 +1,10 @@
 # Validation with real races (M3)
 
-**Result: the simulator does not beat either of the two references.** It is level with "everyone finishes where they started" and worse, about at the size of the error, than the historical frequencies by place on the grid. As agreed, nothing was adjusted after seeing it. It was repeated after correcting the rate of retirements (below), which left the conclusion as it was.
+**Result: the simulator does not beat either of the two references.** It is level with "everyone finishes where they started" and worse, about at the size of the error, than the historical frequencies by place on the grid. As agreed, nothing was adjusted after seeing it. It was repeated after correcting the rate of retirements (below) and in Block 8, with the policy of the rivals and the real starting tyres instead of the provisional strategy. The conclusion was the same both times. The figures here are those of Block 8, except in the study of the causes.
 
 Two races say little: the errors are large, and this does not prove that the simulator is worse either.
 
-Run on 2026-12-24 with `python main.py race --circuit <circuit> --validate`, 10,000 races, seed 0. With seed 1 the mean scores change by 0.009 at most.
+Run on 2026-12-24 with `python main.py race --circuit <circuit> --validate`, 10,000 races, seed 0. With seed 1 the mean scores change by 0.006 at most.
 
 ## What comes from the race that is predicted
 
@@ -17,7 +17,7 @@ Run on 2026-12-24 with `python main.py race --circuit <circuit> --validate`, 10,
 | Traffic, overtaking, and separation | Historical frequencies of the reference |
 | Persistence of the noise, and one deviation common to all the cars | |
 | Green lap, and pace of the fastest car, which is common to all | |
-| Grid, cars, and number of laps, which are known before the start | |
+| Grid, starting tyres, cars, and number of laps, which are known before the start | |
 
 The effect of a safety car, and how often there are neutralizations and retirements, come from many races, and the predicted one is among them.
 
@@ -32,13 +32,15 @@ For each car, the ranked probability score: how far the predicted probabilities 
 | Mean score | Simulator | Reference | Difference | Beaten |
 |---|---|---|---|---|
 | **Where they started** | | | | |
-| Hungary | 2.30 | 2.45 | -0.16 ± 0.71 | |
-| Spielberg | 1.86 | 1.82 | +0.04 ± 0.73 | |
-| Both | 2.08 | 2.14 | **-0.06 ± 0.51** | **No** |
+| Hungary | 2.29 | 2.45 | -0.16 ± 0.71 | |
+| Spielberg | 1.84 | 1.82 | +0.03 ± 0.73 | |
+| Both | 2.07 | 2.14 | **-0.07 ± 0.51** | **No** |
 | **Historical frequencies** | | | | |
-| Hungary | 2.30 | 2.02 | +0.28 ± 0.28 | |
-| Spielberg | 1.86 | 1.73 | +0.13 ± 0.27 | |
-| Both | 2.08 | 1.87 | **+0.21 ± 0.19** | **No** |
+| Hungary | 2.29 | 2.02 | +0.27 ± 0.27 | |
+| Spielberg | 1.84 | 1.73 | +0.12 ± 0.27 | |
+| Both | 2.07 | 1.87 | **+0.20 ± 0.19** | **No** |
+
+With the provisional strategy of Block 6, the differences of both races were -0.06 ± 0.51 and +0.21 ± 0.19.
 
 The historical frequencies come from the other 92 races of 2023 to 2026, wet ones and later ones included. The seasons before 2026 had 20 cars, so places 21 and 22 have little history.
 
@@ -46,8 +48,8 @@ The historical frequencies come from the other 92 races of 2023 to 2026, wet one
 
 | Mean over the 44 cars | Simulator | Historical | Where they started |
 |---|---|---|---|
-| Mean probability of the real position | 8.4% | 11.4% | 15.9% (7 cars of 44) |
-| Geometric mean | 7.2% | 7.2% | 0 |
+| Mean probability of the real position | 8.5% | 11.4% | 15.9% (7 cars of 44) |
+| Geometric mean | 7.3% | 7.2% | 0 |
 
 So that no probability is 0, the simulator and the history count one more race shared out among all the positions.
 
@@ -55,9 +57,9 @@ So that no probability is 0, the simulator and the history count one more race s
 
 ## What it suggests
 
-- **The simulator is too sure of beating the references, not of each position.** If the races were like the simulated ones, it would beat the grid by 1.83 and the history by 0.30. The real differences are 3.5 and 2.6 errors from that. But its own score is not worse than it expects, and its intervals cover enough: see the study below. C2, where the 90% intervals cover about 80%, is about the total time of a stint and not about positions.
-- **The winner:** the car on pole won both races. The simulator gave it 24% and 21%; the history, 59%.
-- **The largest error in both methods** is the retirement of car 81 in Hungary, third on the grid: a score of 9.2 for the simulator and 11.2 for the history.
+- **The simulator is too sure of beating the references, not of each position.** If the races were like the simulated ones, it would beat the grid by 1.81 and the history by 0.29. The real differences are 3.4 and 2.6 errors from that. But its own score is not worse than it expects, and its intervals cover enough: see the study below. C2, where the 90% intervals cover about 80%, is about the total time of a stint and not about positions.
+- **The winner:** the car on pole won both races. The simulator gave it 26% and 22%; the history, 59%.
+- **The largest error in both methods** is the retirement of car 81 in Hungary, third on the grid: a score of 9.3 for the simulator and 11.2 for the history.
 
 These are only observations, and none led to a change.
 
@@ -99,8 +101,7 @@ Done on 2026-12-24, before correcting the rate of retirements, except where it s
 ## Limits
 
 - **Penalties** are not simulated. In the study, one car went from 9th to 15th because of one.
-- **Strategy.** There is no policy until Block 8. All the cars start on mediums and go on to hards, with the number of equal stints that is fastest, 25% shorter or longer at random. The real strategies are not used. Part of the result may come from this: repeat it in Block 8.
-- **Old tyres.** 0.8% (Hungary) and 0.9% (Spielberg) of the simulated laps run on tyres older than any in the clean laps, so their wear is extrapolated. The command warns about it.
+- **Strategy.** The cars start on their real tyres and follow the policy of the rivals, not their real strategies. That policy still makes too many cars stop on the same lap (P4 in `reports/race.md`). It does not run tyres older than any in the clean laps.
 - **Difference in seconds.** A lap of Spa is much longer than one of Spielberg, so the same difference in seconds does not mean the same. It was not corrected.
 - **Only two circuits are calibrated**, Hungary and Spielberg, so there are only two races to validate.
 - **The real position is the official one**, with the penalties, which the simulator does not have.
@@ -126,7 +127,4 @@ All are assumptions, set before seeing the result.
 |---|---|---|
 | 2 errors | To say that a reference is beaten | The margin used in the rest of the project |
 | 10 clean laps | For a race to count for the pace of a car | The minimum already used for the noise |
-| 9 plans, 0.75 to 1.25 | Length of the stints over that of equal ones | The range of the test R6. With 9, the stops are spread out |
-| 0.6 | Part of a stint after which a car stops under a neutralization | The one of R6 |
-| 8 laps | Without stops at the end | The one of R6 |
 | 1 race | Shared out among the positions | Avoids probabilities of 0 without moving the rest |

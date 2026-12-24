@@ -35,7 +35,7 @@ SECONDS = 1e-6  # allowed difference in `H`: rounding is near 1e-11 s after 70 l
 def random_table(laps, seed=0, stops=0.08, plans=4):
     """Any action in any state, so that nothing depends on a sensible strategy."""
     random = np.random.default_rng(seed)
-    shape = (plans, laps + 1, 3, 12, 2, 3)
+    shape = (plans, laps + 1, 3, 12, 2, 3, 4)
     actions = random.choice([PIT_SOFT, PIT_MEDIUM, PIT_HARD], shape)
     return np.where(random.random(shape) < stops, actions, CONTINUE).astype(np.int8)
 
@@ -143,20 +143,22 @@ def test_the_stops_are_the_ones_of_the_reference():
 
 def test_the_table_is_read_by_plan_lap_and_state():
     """One cell has a stop, and only the car in exactly that state makes it."""
-    actions = np.zeros((2, 4, 3, 5, 2, 3), np.int8)
-    actions[1, 1, SOFT, 4, 0, GREEN] = PIT_HARD
+    actions = np.zeros((2, 4, 3, 5, 2, 3, 3), np.int8)
+    actions[1, 1, SOFT, 4, 0, GREEN, 2] = PIT_HARD
     grid = start([0, 5, 10, 15], age=9)  # older than the table, so the last age holds
     grid.c[0] = [SOFT, SOFT, HARD, SOFT]
     grid.u[0, 3] = 1
     policy = ActionTable(actions, np.array([[1, 0, 1, 1]]))
-    np.testing.assert_array_equal(policy(grid), [[PIT_HARD, 0, 0, 0]])
-    result = assert_equal(grid, policy, parameters(laps=3), np.array([0]))
-    assert result.position[0, 0] == 4
+    for z_age, stops in ((1, False), (2, True), (7, True)):  # the last `z_age` holds as well
+        grid.z_age[:] = z_age
+        np.testing.assert_array_equal(policy(grid), [[PIT_HARD * stops, 0, 0, 0]])
+        result = assert_equal(grid, policy, parameters(laps=3), np.array([0]))
+        assert result.position[0, 0] == (4 if stops else 1)
 
 
 def test_wrong_input_is_an_error():
     grid, p = start([0, 5]), parameters()
-    good = ActionTable(np.zeros((1, 21, 3, 5, 2, 3), np.int8))
+    good = ActionTable(np.zeros((1, 21, 3, 5, 2, 3, 2), np.int8))
     for policy, error in (
         (lambda state: np.zeros((1, 2), int), TypeError),
         (ActionTable(good.actions + np.int8(4)), ValueError),
@@ -173,7 +175,7 @@ def test_wrong_input_is_an_error():
 
 
 def test_unknown_losses_and_old_tyres_are_told():
-    policy = ActionTable(np.zeros((1, 21, 3, 5, 2, 3), np.int8))
+    policy = ActionTable(np.zeros((1, 21, 3, 5, 2, 3, 2), np.int8))
     p = parameters(typical_loss=np.array([20, 12, np.nan]))
     grid = start([0, 5], status=SAFETY_CAR)
     core_numba.simulate(grid, policy, p, SEED, [0])

@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from pitwall import calibration, track
+from pitwall import calibration, monte_carlo, track
 from pitwall.core import advance_lap, simulate
 from pitwall.io import files
 from pitwall.rng import OVERTAKING, RETIREMENT, uniform
@@ -494,32 +494,23 @@ def real_race(race):
     return count, table["pit_entry"].sum() / table["car"].nunique()
 
 
-def simulated_race(race, scenarios):
-    """The same, from the real gaps after the first lap. Until there is a policy (Block 8), the cars
-    split the race into the number of equal stints that is fastest with the wear and the pit loss of
-    the circuit, up to a quarter earlier or later, and stop sooner under a neutralization. Like the
-    pit entry and exit laps of the real race, the lap of a stop and the next one do not count."""
-    config = files.load_config(race)
-    table = files.load_lap_table(race)
-    cars = list(config["lap_time"]["base"]["cars"])
-    laps = int(table["lap"].max())
-    p = calibration.race_parameters(config, laps, SEED, scenarios)
-    grid = start(table[table["lap"] == 1].set_index("car")["H"].loc[cars], 1, n=len(scenarios))
-    grid.t, grid.z_age[:] = 2, 1
-
-    wear = config["lap_time"]["wear"]["HARD"]["value"]
-    loss = config["pit_stop"]["typical_loss"]["green"]["value"]
-    stints = min(range(1, 6), key=lambda k: wear * laps**2 / (2 * k) + (k - 1) * loss)
-    order = np.random.default_rng(SEED).permutation(len(cars))
-    life = laps / stints * np.linspace(0.75, 1.25, len(cars))[order]
+def simulated_race(name, scenarios):
+    """The same, from the real gaps after the first lap and on the real starting tyres, with the
+    policy of the rivals. Like the pit entry and exit laps of the real race, the lap of a stop and the
+    next one do not count."""
+    config, table = files.load_config(name), files.load_lap_table(name)
+    tyres = monte_carlo.starting_tyres(files.load_raw(name)["stints"])
+    race = monte_carlo.Race(config, int(table["lap"].max()), None, {}, tyres)
+    p = calibration.race_parameters(config, race.laps, SEED, scenarios)
+    grid = repeat_state(monte_carlo.after_first_lap(race, table), len(scenarios))
+    cars = grid.H.shape[1]
+    follow = monte_carlo.follow(race.tables, SEED, scenarios, cars)
 
     def policy(state):
-        wanted = np.where(state.z[:, None] == GREEN, life, 0.6 * life)
-        stops = (state.e >= wanted) & (laps - state.t > 8) & (state.alive == 1)
-        return np.where(stops, PIT_HARD, CONTINUE)
+        return np.where(state.alive == 1, follow(state), CONTINUE)
 
     overtakes, stopped = np.zeros(len(scenarios)), np.zeros(len(scenarios))
-    just_stopped = np.zeros((len(scenarios), len(cars)), dtype=bool)
+    just_stopped = np.zeros((len(scenarios), cars), dtype=bool)
     for before, after in itertools.pairwise(run_laps(grid, policy, p, scenarios)):
         stops = policy(before) != CONTINUE
         stopped += stops.sum(axis=1)
@@ -527,7 +518,7 @@ def simulated_race(race, scenarios):
             usable = (after.alive[n] == 1) & ~stops[n] & ~just_stopped[n]
             overtakes[n] += passes(before.H[n], after.H[n], usable)
         just_stopped = stops
-    return overtakes, stopped / len(cars)
+    return overtakes, stopped / cars
 
 
 @pytest.mark.filterwarnings("ignore:tyres older")

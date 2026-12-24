@@ -8,12 +8,13 @@ import pandas as pd
 import pytest
 from test_race import everything, start
 
-from pitwall import calibration, monte_carlo
+from pitwall import calibration, monte_carlo, policies
 from pitwall.car import normal_quantile
+from pitwall.core import advance_lap
 from pitwall.core_numba import ActionTable, simulate
 from pitwall.io import files
-from pitwall.rng import PACE, uniform
-from pitwall.state import CONTINUE, GREEN, HARD, MEDIUM, PIT_HARD, VSC, Result
+from pitwall.rng import PACE, PIT_STOP, uniform
+from pitwall.state import GREEN, HARD, MEDIUM, PIT_HARD, SAFETY_CAR, SOFT, VSC, Result
 
 pytestmark = pytest.mark.filterwarnings("ignore:tyres older")
 SEED = 5
@@ -34,12 +35,13 @@ def calibrated(name=CIRCUITS[0], places=None, **start_changes):
     config = files.load_config(name)
     cars = list(config["lap_time"]["base"]["cars"])
     places = pd.Series(np.arange(1, len(cars) + 1) if places is None else places, cars)
-    return monte_carlo.Race(config, 70, places, START | start_changes)
+    tyres = pd.DataFrame({"compound": MEDIUM, "age": 0}, cars)
+    return monte_carlo.Race(config, 70, places, START | start_changes, tyres)
 
 
 def short_races(scenarios, stop=True):
     """20 laps with every source of randomness, and a stop on lap 8 or 12."""
-    actions = np.zeros((2, 21, 3, 21, 2, 3), np.int8)
+    actions = np.zeros((2, 21, 3, 21, 2, 3, 1), np.int8)
     if stop:
         actions[[0, 1], [8, 12]] = PIT_HARD
     policy = ActionTable(actions, np.arange(8)[None] % 2)
@@ -53,13 +55,17 @@ def short_races(scenarios, stop=True):
 def test_the_first_lap_gives_the_gaps_by_the_position_reached():
     race, scenarios = calibrated(deviation=0.0), np.arange(400)
     race.places = race.places.sample(frac=1, random_state=1)
+    race.tyres.iloc[[0, 3]] = [[SOFT, 0], [HARD, 4]]
+    race.tyres = race.tyres.sample(frac=1, random_state=2)  # by car, not by order
     p = calibration.race_parameters(race.config, race.laps, SEED, scenarios)
     state = monte_carlo.first_lap(race, p, SEED, scenarios)
     cars = list(race.config["lap_time"]["base"]["cars"])
     leader = 1.04 * race.config["neutralized_laps"]["green_lap"]["value"]
     expected = leader + 0.6 * (race.places.loc[cars].to_numpy() - 1)
     np.testing.assert_allclose(state.H, np.broadcast_to(expected, state.H.shape))
-    assert state.t == 2 and (state.e == 1).all() and (state.c == MEDIUM).all()
+    assert state.t == 2 and not state.u.any()
+    assert (state.c[:, [0, 1, 3]] == [SOFT, MEDIUM, HARD]).all()
+    assert (state.e[:, [0, 1, 3]] == [1, 1, 5]).all()
     assert (state.z == GREEN).all() and (state.z_age == 1).all()  # a safety car is likelier now
     assert (state.alive == 0).mean() == pytest.approx(0.003, abs=0.003)  # 4 errors
     race.start["deviation"] = 2.5
@@ -105,41 +111,190 @@ def test_places_on_the_grid():
 # Strategy
 
 
-def test_every_plan_stops_and_uses_two_compounds():
-    race = calibrated()
-    plans = monte_carlo.stint_plans(race.config, race.laps)
-    for plan in range(monte_carlo.PLANS):
-        for status in (GREEN, VSC):
-            age, compound, used, stops = 1, MEDIUM, 0, []
-            for lap in range(2, race.laps + 1):
-                if plans[plan, lap, compound, age, used, status] != CONTINUE:
-                    age, compound, used = 0, HARD, 1
-                    stops.append(lap)
-                age += 1
-            assert used and stops[-1] <= race.laps - monte_carlo.LAST_LAPS
-            if status == GREEN:
-                green = stops[0]
-        assert stops[0] < green  # sooner under a neutralization
-    assert len({tuple(plan.ravel()) for plan in plans}) == monte_carlo.PLANS
-
-
-def test_the_number_of_stints_is_the_fastest_and_every_plan_is_used():
-    """70 laps with 0.06 s of wear per lap and stops of 20 s: 2, 3, and 4 stints lose 93.5, 89, and
-    96.75 s. Margin: 5 errors of the number of cars on each plan."""
+def test_every_car_draws_one_of_the_tables_of_the_rivals():
+    """Margin: 5 errors of the number of cars on each table."""
     race, scenarios = calibrated(), np.arange(400)
-    race.config["lap_time"]["wear"]["HARD"]["value"] = 0.06
-    race.config["pit_stop"]["typical_loss"]["green"]["value"] = 20.0
     _, policy, _ = monte_carlo.set_up(race, SEED, scenarios)
-    equal, age, stops = policy.actions[monte_carlo.PLANS // 2], 1, 0
-    for lap in range(2, race.laps + 1):
-        if equal[lap, HARD, age, 1, GREEN] != CONTINUE:
-            age, stops = 0, stops + 1
-        age += 1
-    assert stops == 2
-    share, cars = 1 / monte_carlo.PLANS, policy.plan.size
-    used = np.bincount(policy.plan.ravel(), minlength=monte_carlo.PLANS) / cars
-    assert len(used) == monte_carlo.PLANS
+    assert policy.actions is race.tables and len(race.tables) == policies.RIVAL_TABLES
+    share, cars = 1 / policies.RIVAL_TABLES, policy.plan.size
+    used = np.bincount(policy.plan.ravel(), minlength=policies.RIVAL_TABLES) / cars
     np.testing.assert_allclose(used, share, atol=5 * np.sqrt(share * (1 - share) / cars))
+    # The draw is that of its scenario, not of its row, and is the pit stop draw of lap 0.
+    part = monte_carlo.follow(race.tables, SEED, scenarios[[30, 4]], policy.plan.shape[1])
+    np.testing.assert_array_equal(part.plan, policy.plan[[30, 4]])
+    assert part.plan[1, 2] == int(uniform(SEED, 4, 2, 0, PIT_STOP) * policies.RIVAL_TABLES)
+
+
+def test_starting_tyres_come_from_the_first_stint():
+    stints = pd.DataFrame(
+        {
+            "driver_number": [7, 4, 7],
+            "lap_start": [1, 1, 20],
+            "compound": ["SOFT", "HARD", "MEDIUM"],
+            "tyre_age_at_start": [3, 0, 1],
+        }
+    )
+    found = monte_carlo.starting_tyres(stints)
+    assert found.loc[7].tolist() == [SOFT, 3] and found.loc[4].tolist() == [HARD, 0]
+    stints.loc[2, "compound"] = "INTERMEDIATE"  # only the first stint matters
+    assert monte_carlo.starting_tyres(stints).equals(found)
+    for other in ("INTERMEDIATE", None):
+        stints.loc[1, "compound"] = other
+        with pytest.raises(ValueError, match="starting compounds.*4"):
+            monte_carlo.starting_tyres(stints)
+
+
+# P4 and P5
+
+
+def test_real_stops_and_the_status_when_entering():
+    """The first stop enters before the VSC and leaves during it; the last car never runs again."""
+    at = "2026-01-01T00:0{}:00+00:00".format
+    raw = {
+        "pit_stops": pd.DataFrame(
+            {
+                "date": [at(2), at(3), at(5), at(6)],
+                "driver_number": [1, 2, 1, 3],
+                "lap_number": [5, 5, 8, 9],
+                "lane_duration": [70.0, 20, 20, 20],
+            }
+        ),
+        "race_control": None,
+    }
+    during = pd.DataFrame(
+        {
+            "status": ["vsc", "yellow"],
+            "start": pd.to_datetime([at(1), at(5)], utc=True),
+            "end": pd.to_datetime([at(4), None], utc=True),
+        }
+    )
+    ran = pd.DataFrame([(car, lap) for car in (1, 2, 3) for lap in range(1, 10)], columns=["car", "lap"])
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(calibration, "track_intervals", lambda _: during)
+        found = monte_carlo.real_stops(ran, raw)
+    assert found.to_numpy().tolist() == [[1, 6, True], [2, 6, False], [1, 9, True]]
+
+
+def test_share_together_by_hand():
+    """Three pairs on softs, one of them together, and one on mediums. Car 6 did not stop on green."""
+    first = pd.DataFrame(
+        {
+            "car": [1, 2, 3, 4, 5, 6],
+            "lap": [10, 10, 12, 10, 11, 10],
+            "green": [True, True, True, True, True, False],
+        }
+    )
+    compound = pd.Series([SOFT, SOFT, SOFT, MEDIUM, MEDIUM, SOFT, HARD], range(1, 8))
+    assert monte_carlo.share_together(first, compound) == pytest.approx(1 / 4)
+    assert np.isnan(monte_carlo.share_together(first.iloc[[0]], compound))
+
+
+def test_p4_with_known_answers(monkeypatch):
+    """Four cars on the same compound. The stops of the simulated races depend only on the number of
+    tables, and each of the two races has its own neutralized lap."""
+    race = calibrated()
+    a, b, c, d = cars = list(race.config["lap_time"]["base"]["cars"])[:4]
+    real = [(a, 30, False), (b, 31, True), (a, 10, True), (b, 10, True), (c, 12, True), (999, 12, True)]
+    real = pd.DataFrame(real, columns=["car", "lap", "green"])  # car 999 is not in the file
+    made = {
+        1: [(a, 10), (b, 10), (c, 10), (d, 30), (a, 40)],
+        policies.RIVAL_TABLES: [(a, 10), (b, 10), (c, 12), (a, 30)],
+    }
+    status = np.zeros((2, race.laps + 1), np.int8)
+    status[0, 30], status[1, 12] = VSC, SAFETY_CAR
+
+    def simulated(state, policy, parameters, seed, scenarios, stops):
+        for car, lap in made[len(policy.actions)]:
+            stops[:, cars.index(car), lap] = 1
+
+    monkeypatch.setattr(monte_carlo, "real_stops", lambda table, raw: real)
+    monkeypatch.setattr(monte_carlo, "simulate", simulated)
+    monkeypatch.setattr(monte_carlo, "track_statuses", lambda *_: status)
+    first_lap = pd.DataFrame({"car": race.places.index, "lap": 1, "H": 100.0})
+    found, options = monte_carlo.compare_stops(race, first_lap, {}, SEED, 2)
+    size = len(race.places)
+    assert found == pytest.approx({"together": 1 / 3, "neutralized": 1 / 5, "per_car": 5 / size})
+    one, several = options["one table"], options["several tables"]
+    np.testing.assert_allclose(one, [[1, 1 / 5, 5 / size], [1 / 2, 0, 5 / size]])
+    np.testing.assert_allclose(several, [[1 / 3, 1 / 4, 4 / size], [1, 1 / 4, 4 / size]])
+
+
+def test_the_state_after_the_real_first_lap():
+    race = calibrated()
+    cars = list(race.places.index)
+    race.tyres.iloc[[0, 3]] = [[SOFT, 2], [HARD, 4]]
+    race.tyres = race.tyres.sample(frac=1, random_state=2)  # by car, not by order
+    H = 100 + np.arange(len(cars)) * 0.7
+    table = pd.concat([pd.DataFrame({"car": cars, "lap": lap, "H": H * lap}) for lap in (2, 1)])
+    state = monte_carlo.after_first_lap(race, table.sample(frac=1, random_state=3))
+    np.testing.assert_array_equal(state.H, H[None])
+    assert state.c[0, :4].tolist() == [SOFT, MEDIUM, MEDIUM, HARD]
+    assert state.e[0, :4].tolist() == [3, 1, 1, 5]  # the starting age plus the lap already run
+    assert state.t == 2 and not state.u.any() and state.alive.all()
+    assert state.z.tolist() == [GREEN] and state.z_age.tolist() == [1]
+
+
+def test_the_status_known_beforehand_is_that_of_the_race():
+    race, scenarios = calibrated(), np.arange(100, 140)
+    state, _, parameters = monte_carlo.set_up(race, SEED, scenarios)
+    known = monte_carlo.track_statuses(state, parameters, SEED, scenarios)
+    seen = np.zeros_like(known)
+    while state.t <= race.laps:
+        lap = state.t
+        state = advance_lap(state, np.zeros(state.H.shape, int), parameters, SEED, scenarios)
+        seen[:, lap] = state.z
+    np.testing.assert_array_equal(known, seen)
+    assert set(known.ravel()) == {0, 1, 2}
+
+
+def test_the_known_tables_use_the_status_of_the_lap_about_to_run():
+    actions = np.random.default_rng(1).integers(0, 4, (5, 3, 6, 2, 3, 2, 2)).astype(np.int8)
+    group = np.array([[0, 1, 0, 1, 1], [0, 0, 0, 0, 1]])
+    tables = monte_carlo.known_tables(actions, group)
+    for n, t in np.ndindex(group.shape):
+        np.testing.assert_array_equal(tables[n, t], actions[t, ..., group[n, t]])
+
+
+def test_p5_only_the_car_in_turn_knows_and_the_batches_do_not_matter(monkeypatch):
+    race = calibrated()
+    whole = monte_carlo.cost_of_the_delay(race, SEED, 60)
+    monkeypatch.setattr(monte_carlo, "TABLES_AT_ONCE", 25)
+    pd.testing.assert_frame_equal(monte_carlo.cost_of_the_delay(race, SEED, 60), whole)
+    assert (whole["races"].xs("all", level=1) == 60).all()
+    assert (whole["races"].xs("with one", level=1) < 60).all()
+    # Knowing nothing costs nothing: the same table on both sides.
+    monkeypatch.setattr(monte_carlo, "KNOWS", {"nothing": policies.LATE})
+    nothing = monte_carlo.cost_of_the_delay(race, SEED, 30)
+    assert nothing.loc[("nothing", "all"), ["seconds", "positions"]].tolist() == [0, 0]
+
+
+def test_p5_with_known_answers(monkeypatch):
+    """A race where the car in turn takes 10 s, or 7 s if it knows the status, and gains two places.
+    What the others do is noise, and one of them never finishes."""
+    race, n, rivals = calibrated(), 12, policies.RIVAL_TABLES
+
+    def simulated(state, policy, parameters, seed, scenarios):
+        turn = policy.plan >= rivals
+        assert (turn.sum(axis=1) == 1).all() and (turn == turn[0]).all()  # one car, always the same
+        knows = len(policy.actions) == rivals + n
+        assert knows or len(policy.actions) == rivals + 1
+        if knows:  # each scenario has its own table
+            np.testing.assert_array_equal(policy.plan[turn], rivals + np.arange(n))
+        finished = np.arange(turn.shape[1]) != 3
+        H = np.where(turn, 7.0 if knows else 10.0, 500.0 * knows)
+        H[:, 3] = 1e6 * knows
+        position = np.where(turn, 3 if knows else 5, 9 * knows)
+        return Result(position, H, np.broadcast_to(finished, H.shape))
+
+    status = np.zeros((n, race.laps + 1), np.int8)
+    status[:3, 20], status[2:7, 30:32] = SAFETY_CAR, VSC  # race 2 has both
+    monkeypatch.setattr(monte_carlo, "simulate", simulated)
+    monkeypatch.setattr(monte_carlo, "track_statuses", lambda *_: status)
+    found = monte_carlo.cost_of_the_delay(race, SEED, n)
+    assert found["races"].xs("with one", level=1).to_dict() == {"safety car": 3, "vsc": 5, "both": 7}
+    np.testing.assert_allclose(found["seconds"], 3)
+    np.testing.assert_allclose(found["positions"], 2)
+    np.testing.assert_allclose(found[["seconds_error", "positions_error"]], 0)
 
 
 # M1 and M2
@@ -272,7 +427,7 @@ def test_the_comparison_with_known_answers(monkeypatch):
     monkeypatch.setattr(monte_carlo, "simulate", lambda *_: Result(simulated, None, None))
     cars = [7, 4, 9]
     config = {"lap_time": {"base": {"cars": dict.fromkeys(cars)}}}
-    race = monte_carlo.Race(config, 70, pd.Series({4: 1, 7: 2, 9: 3}), {})
+    race = monte_carlo.Race(config, 70, pd.Series({4: 1, 7: 2, 9: 3}), {}, None)
     others = pd.DataFrame(
         {"date": "a", "driver_number": cars, "grid": [1, 2, 3], "position": [1, 3, 2]}
     ).assign(position_text="1")

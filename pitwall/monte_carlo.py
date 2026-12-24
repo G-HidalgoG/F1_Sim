@@ -1,27 +1,26 @@
-"""Full races from the grid: many at once with their summary, one in full detail, and how well they
-predict a real race."""
+"""Full races from the grid: many at once with their summary, one in full detail, how well they
+predict a real race, and how the cars choose their stops."""
 
 from dataclasses import dataclass
+from functools import cached_property
 
 import numpy as np
 import pandas as pd
 from scipy import stats
 
-from pitwall import calibration
+from pitwall import calibration, policies, track
 from pitwall.car import normal_quantile
 from pitwall.core import advance_lap
 from pitwall.core_numba import ActionTable, simulate
-from pitwall.rng import PACE, PIT_STOP, RETIREMENT, uniform
-from pitwall.state import CONTINUE, GREEN, MEDIUM, PIT_HARD, State, positions
+from pitwall.rng import PACE, PIT_STOP, RETIREMENT, TRACK, uniform
+from pitwall.state import CONTINUE, GREEN, State, positions, repeat_state
 
 POINTS = np.array([25, 18, 15, 12, 10, 8, 6, 4, 2, 1])
 BATCH = 10_000  # races in memory at the same time
 
-# Provisional strategy, until Block 8: the one of the test R6. All are assumptions.
-PLANS = 9  # different lengths of the stints, so that not every car stops on the same lap
-EARLIEST, LATEST = 0.75, 1.25  # those lengths, over that of equal stints
-UNDER_NEUTRALIZATION = 0.6  # part of its length from which a stint ends if the stop is cheaper
-LAST_LAPS = 8  # without stops
+# What a car may know of the lap about to run, to measure what knowing it late costs (P5).
+KNOWS = {"safety car": (0, 0, 1), "vsc": (0, 1, 0), "both": (0, 1, 2)}
+TABLES_AT_ONCE = 200  # one table per scenario takes about 0.5 MB
 
 
 @dataclass
@@ -32,6 +31,12 @@ class Race:
     laps: int
     places: pd.Series  # on the grid, from 1, by car, for the cars of `config`
     start: dict  # from `calibration.fit_start`
+    tyres: pd.DataFrame  # `compound` and `age` at the start, by car, from `starting_tyres`
+
+    @cached_property
+    def tables(self) -> np.ndarray:
+        """Actions of the cars, in the form of `ActionTable`. Each car follows one table per race."""
+        return policies.rival_tables(self.config, self.laps)
 
 
 @dataclass
@@ -78,16 +83,21 @@ def set_up(race: Race, seed: int, scenarios):
     """State after the first lap, policy, and parameters of each scenario."""
     parameters = calibration.race_parameters(race.config, race.laps, seed, scenarios)
     state = first_lap(race, parameters, seed, scenarios)
+    return state, follow(race.tables, seed, scenarios, state.H.shape[1]), parameters
+
+
+def follow(tables, seed, scenarios, cars):
+    """Policy where each car follows one of the `tables` in each scenario."""
     # Lap 0 is never run, so this draw is not used by any stop.
-    drawn = _draw(seed, scenarios, state.H.shape[1], 0, PIT_STOP)
-    policy = ActionTable(stint_plans(race.config, race.laps), (drawn * PLANS).astype(np.int64))
-    return state, policy, parameters
+    drawn = _draw(seed, scenarios, cars, 0, PIT_STOP)
+    return ActionTable(tables, (drawn * len(tables)).astype(np.int64))
 
 
 def first_lap(race: Race, parameters, seed: int, scenarios) -> State:
     """State at the start of lap 2. Each car gets its place on the grid plus a variation, and their
-    order gives the gaps. All start on new mediums, an assumption that lasts until Block 8."""
-    places = race.places.loc[list(race.config["lap_time"]["base"]["cars"])]
+    order gives the gaps. The tyres are those it really started on."""
+    cars = list(race.config["lap_time"]["base"]["cars"])
+    places, tyres = race.places.loc[cars], race.tyres.loc[cars]
     shape = (len(scenarios), len(places))
     draws = _draw(seed, scenarios, shape[1], 1, PACE)
     normal = np.array([normal_quantile(w) for w in draws.ravel()]).reshape(shape)
@@ -96,8 +106,8 @@ def first_lap(race: Race, parameters, seed: int, scenarios) -> State:
     retires = _draw(seed, scenarios, shape[1], 1, RETIREMENT) < parameters.retirement[:, None]
     return State(
         H=race.start["leader"] * green_lap + race.start["gaps"][reached.astype(int) - 1],
-        c=np.full(shape, MEDIUM, np.int8),
-        e=np.ones(shape, np.int16),
+        c=np.tile(tyres["compound"].to_numpy(np.int8), (shape[0], 1)),
+        e=np.tile(tyres["age"].to_numpy(np.int16) + np.int16(1), (shape[0], 1)),
         u=np.zeros(shape, np.int8),
         alive=np.where(retires, 0, 1).astype(np.int8),
         z=np.full(shape[0], GREEN, np.int8),
@@ -106,19 +116,14 @@ def first_lap(race: Race, parameters, seed: int, scenarios) -> State:
     )
 
 
-def stint_plans(config: dict, laps: int) -> np.ndarray:
-    """Actions of `ActionTable`: the number of equal stints that is fastest with the wear and the pit
-    loss of the circuit, two or more, each plan a bit shorter or longer, always on to hards."""
-    wear = config["lap_time"]["wear"]["HARD"]["value"]
-    loss = config["pit_stop"]["typical_loss"]["green"]["value"]
-    stints = min(range(2, 6), key=lambda k: wear * laps**2 / (2 * k) + (k - 1) * loss)
-    length = laps / stints * np.linspace(EARLIEST, LATEST, PLANS)
-    shape = (PLANS, laps + 1, 3, laps + 1, 2, 3)
-    _, lap, _, age, _, status = np.ogrid[tuple(slice(size) for size in shape)]
-    length = length.reshape(-1, 1, 1, 1, 1, 1)
-    due = age >= np.where(status == GREEN, length, UNDER_NEUTRALIZATION * length)
-    stops = due & (laps - lap > LAST_LAPS)
-    return np.broadcast_to(np.where(stops, PIT_HARD, CONTINUE), shape).astype(np.int8)
+def starting_tyres(stints: pd.DataFrame) -> pd.DataFrame:
+    """Compound, as in the state, and age of the tyres each car starts on, from the raw stints."""
+    first = stints[stints["lap_start"] == 1].set_index("driver_number")
+    codes = {name: code for code, name in enumerate(calibration.COMPOUNDS)}
+    unknown = first.loc[~first["compound"].isin(list(codes)), "compound"]
+    if len(unknown):
+        raise ValueError(f"starting compounds must be soft, medium, or hard: {unknown.to_dict()}")
+    return pd.DataFrame({"compound": first["compound"].map(codes), "age": first["tyre_age_at_start"]})
 
 
 def summary(counts: Counts, cars) -> pd.DataFrame:
@@ -258,6 +263,168 @@ def validate(race: Race, final: pd.Series, others: pd.DataFrame, seed: int, n: i
             "expected": by_race.mean(),
         }
     return by_car, pd.DataFrame.from_dict(rows, "index")
+
+
+# Stops
+
+
+def real_stops(table: pd.DataFrame, raw: dict) -> pd.DataFrame:
+    """Stops of a real race, one row each: `car`, `lap`, and whether the car entered the pits on
+    `green`, that is, without a VSC or a safety car. The lap is the first one on the new tyres, as in
+    the simulator. A car that retires in the pits makes no stop."""
+    stops, intervals = raw["pit_stops"], calibration.track_intervals(raw["race_control"])
+    left = pd.to_datetime(stops["date"], format="ISO8601", utc=True)
+    entered = left - pd.to_timedelta(stops["lane_duration"], unit="s")
+    green = pd.Series(True, stops.index)
+    for interval in intervals[intervals["status"] != calibration.YELLOW].itertuples():
+        ends_later = pd.isna(interval.end) | (entered < interval.end)
+        green &= ~((entered >= interval.start) & ends_later)
+    found = pd.DataFrame({"car": stops["driver_number"], "lap": stops["lap_number"] + 1, "green": green})
+    ran = pd.MultiIndex.from_frame(table[["car", "lap"]])
+    return found[pd.MultiIndex.from_frame(found[["car", "lap"]]).isin(ran)].reset_index(drop=True)
+
+
+def share_together(first: pd.DataFrame, compound: pd.Series) -> float:
+    """Among the pairs of cars that started on the same compound and made their first stop on green,
+    the share that made it on the same lap. `first` holds the first stop of each car."""
+    laps = first[first["green"]].set_index("car")["lap"]
+    same = total = 0
+    for _, group in laps.groupby(compound.loc[laps.index]):
+        times = group.value_counts()
+        same += (times * (times - 1) / 2).sum()
+        total += len(group) * (len(group) - 1) / 2
+    return same / total if total else np.nan
+
+
+def compare_stops(race: Race, table: pd.DataFrame, raw: dict, seed: int, n: int = 200):
+    """P4. The shared first stops and the share of stops under a neutralization, in the real race and in
+    `n` simulated ones from its gaps after lap 1, with one table for all the cars and with several.
+
+    Returns the real values and, for each option, one row per simulated race.
+    """
+    cars, compound = list(race.config["lap_time"]["base"]["cars"]), race.tyres["compound"]
+    stops = real_stops(table, raw).query("car in @cars").sort_values("lap")
+    simulated = {}
+    mean = policies.single_car_table(policies.mean_parameters(race.config, race.laps))[0][..., 0]
+    for option, tables in (("one table", mean[None]), ("several tables", race.tables)):
+        scenarios = np.arange(n)
+        parameters = calibration.race_parameters(race.config, race.laps, seed, scenarios)
+        state = repeat_state(after_first_lap(race, table), n)
+        marks = np.zeros((*state.H.shape, race.laps + 1), np.int8)
+        policy = follow(tables, seed, scenarios, len(cars))
+        simulate(state, policy, parameters, seed, scenarios, stops=marks)
+        green = track_statuses(state, parameters, seed, scenarios) == GREEN
+        rows = []
+        for one, on_green in zip(marks, green):
+            who, laps = np.nonzero(one)
+            made = pd.DataFrame({"car": np.array(cars)[who], "lap": laps, "green": on_green[laps]})
+            rows.append(_of_stops(made, compound, len(cars)))
+        simulated[option] = pd.DataFrame(rows)
+    return _of_stops(stops, compound, len(cars)), simulated
+
+
+def _of_stops(stops, compound, cars):
+    """What is compared of the stops of a race, sorted by lap within each car."""
+    together = share_together(stops.drop_duplicates("car"), compound)
+    neutralized = (~stops["green"]).mean() if len(stops) else np.nan
+    return {"together": together, "neutralized": neutralized, "per_car": len(stops) / cars}
+
+
+def after_first_lap(race: Race, table: pd.DataFrame) -> State:
+    """State at the start of lap 2 with the real gaps, from the lap table, and the real tyres."""
+    cars = list(race.config["lap_time"]["base"]["cars"])
+    H = table[table["lap"] == 1].set_index("car")["H"].loc[cars].to_numpy(float)[None]
+    tyres = race.tyres.loc[cars]
+    return State(
+        H=H,
+        c=tyres["compound"].to_numpy(np.int8)[None],
+        e=tyres["age"].to_numpy(np.int16)[None] + np.int16(1),
+        u=np.zeros(H.shape, np.int8),
+        alive=np.ones(H.shape, np.int8),
+        z=np.full(1, GREEN, np.int8),
+        z_age=np.ones(1, np.int16),
+        t=2,
+    )
+
+
+def track_statuses(state, parameters, seed: int, scenarios) -> np.ndarray:
+    """Track status of each lap from `state.t` on, (N, T + 1), with 0 before. It does not depend on the
+    actions, so it is known without simulating the race, from the same draws as the core."""
+    found = np.zeros((len(scenarios), parameters.laps + 1), np.int8)
+    for n, scenario in enumerate(scenarios):
+        z, z_age, changes = state.z[n], state.z_age[n], parameters.status_changes[n]
+        for t in range(state.t, parameters.laps + 1):
+            new = track.next_status(uniform(seed, scenario, 0, t, TRACK), z, z_age, changes)
+            z, z_age = new, z_age + 1 if new == z else 1
+            found[n, t] = z
+    return found
+
+
+def cost_of_the_delay(race: Race, seed: int, n: int) -> pd.DataFrame:
+    """P5. What a car loses by knowing the track status one lap late, in seconds and positions, per
+    race and per race with that kind of neutralization, with their standard errors.
+
+    Every car takes its turn: it runs the same `n` races with the table of the mean parameters and
+    with the ones that know, on each lap, whether there is a safety car, a VSC, or both. The others
+    follow their own tables, which never know it. The seconds are those of the cars that finish,
+    which are the same ones in both. The error comes from the means of each race.
+    """
+    mean = policies.mean_parameters(race.config, race.laps)
+    late = policies.single_car_table(mean)[0][..., 0]
+    told = {kind: policies.single_car_table(mean, knows=g)[0] for kind, g in KNOWS.items()}
+    rows = []
+    for first in range(0, n, TABLES_AT_ONCE):
+        scenarios = np.arange(first, min(first + TABLES_AT_ONCE, n))
+        state, rivals, parameters = set_up(race, seed, scenarios)
+        status = track_statuses(state, parameters, seed, scenarios)
+        base = _turns(np.concatenate([rivals.actions, late[None]]), rivals, state, parameters, seed, scenarios)
+        for kind, groups in KNOWS.items():
+            own = known_tables(told[kind], np.array(groups)[status])
+            tables = np.concatenate([rivals.actions, own])
+            H, position = _turns(tables, rivals, state, parameters, seed, scenarios)
+            of_kind = np.isin(status, np.flatnonzero(groups)).any(axis=1)
+            rows.append(
+                pd.DataFrame(
+                    {
+                        "kind": kind,
+                        "had_one": of_kind,
+                        "seconds": np.nanmean(base[0] - H, axis=1),
+                        "positions": (base[1] - position).mean(axis=1),
+                    }
+                )
+            )
+    by_race = pd.concat(rows)
+    found = {}
+    for kind, all_races in by_race.groupby("kind", sort=False):
+        for name, races in (("all", all_races), ("with one", all_races[all_races["had_one"]])):
+            row = {"races": len(races)}
+            for unit in ("seconds", "positions"):
+                row[unit] = races[unit].mean()
+                row[f"{unit}_error"] = races[unit].std() / np.sqrt(races[unit].count())
+            found[kind, name] = row
+    return pd.DataFrame.from_dict(found, "index")
+
+
+def known_tables(actions, group):
+    """One table per scenario, in the form of `ActionTable`, for a car that knows the `group` of each
+    lap, (N, T + 1). `actions` comes from `policies.single_car_table`."""
+    laps = np.arange(actions.shape[0])
+    return np.moveaxis(actions, -1, 1)[laps, group]
+
+
+def _turns(tables, rivals, state, parameters, seed, scenarios):
+    """Final `H`, missing in the cars that retire, and position of each car when it follows its own
+    table and the others, those of `rivals`: the last tables, one per scenario or one for all."""
+    n, cars = state.H.shape
+    own = len(rivals.actions) + np.arange(n) % (len(tables) - len(rivals.actions))
+    H, position = np.empty((n, cars)), np.empty((n, cars))
+    for i in range(cars):
+        plan = rivals.plan.copy()
+        plan[:, i] = own
+        result = simulate(state, ActionTable(tables, plan), parameters, seed, scenarios)
+        H[:, i] = np.where(result.finished[:, i], result.H[:, i], np.nan)
+        position[:, i] = result.position[:, i]
+    return H, position
 
 
 def _tally(values, size):
