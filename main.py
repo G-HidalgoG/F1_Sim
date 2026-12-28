@@ -3,17 +3,16 @@ results and neutralizations of several seasons. `calibrate` fits the parameters 
 and writes them in `configs/`. `race` simulates full races of a calibrated circuit. `compare` plays
 races with the decision engines, or shows one of them lap by lap. `pitwall` follows a real race and
 recommends an action on each lap. `explain` says what goes together with a car reaching a target, and
-`story` tells one of the simulated races."""
+`story` tells one of the simulated races. `ui` opens the visual interface."""
 
 import argparse
-import time
 
 import numpy as np
 import pandas as pd
 
-from pitwall import calibration, explain, monte_carlo, policies, story, tracking
+from pitwall import calibration, explain, monte_carlo, story, tracking
 from pitwall.engines import compare, rollout
-from pitwall.io import files, jolpica_source, openf1_source
+from pitwall.io import files, jolpica_source, openf1_source, races
 
 YEAR = 2026
 # Name of each circuit in OpenF1 and in Jolpica.
@@ -48,16 +47,6 @@ RACES = 160  # that each engine plays in a comparison, set with a trial (reports
 # Madring is out: the pattern of its hard tyres is not explained.
 CALIBRATED = ("hungaroring", "spielberg", "austin", "catalunya")
 
-# Known limits accepted by the user, said on screen. The figures are those of `reports/`.
-KNOWN_LIMITS = {
-    "austin": """In Austin, M2 is not shown to beat the base policy: 0.17 points per race in 160 simulated races, with
-a 95% interval from -0.11 to 0.46, which includes zero.""",
-    "catalunya": """Catalunya is less reliable than the other circuits. The simulated cars stop too often, 2.69 times
-against 2.18 in the real race, and the simulator is too sure of the final positions: they come true
-70 to 73% of the times when it says 87 to 88%.""",
-}
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -87,12 +76,20 @@ def main():
     add_compare(commands)
     add_pitwall(commands)
     add_questions(commands)
+    shown = commands.add_parser("ui", help="open the visual interface in the browser")
+    shown.add_argument("--port", type=int, default=8063)
+    shown.add_argument("--no-browser", action="store_true", help="only start the server")
     args = parser.parse_args()
     if args.command == "pitwall":
         run_pitwall(args, parser)
         return
     if args.command == "compare":
         run_compare(args, parser)
+        return
+    if args.command == "ui":
+        from ui import server  # only here: nothing else needs it
+
+        server.serve(args.port, not args.no_browser)
         return
     if args.command in ("explain", "story"):
         {"explain": run_explain, "story": run_story}[args.command](args, parser)
@@ -243,8 +240,8 @@ def run_calibrate(circuit):
 
 def warn_known_limits(circuit):
     """Says on screen what is known to be less reliable in a circuit."""
-    if circuit in KNOWN_LIMITS:
-        print(f"\nWARNING: {KNOWN_LIMITS[circuit]}\n")
+    if limits := files.load_known_limits().get(f"{YEAR}_{circuit}"):
+        print(f"\nWARNING: {limits}\n")
 
 
 def warn_easy_traffic(config):
@@ -257,41 +254,21 @@ def warn_easy_traffic(config):
 
 
 def load_grid(circuit):
-    """Rows of the race of this year in the results of the seasons, and those of all the others."""
-    results = files.load_history()["results"]
-    mine = results["date"].str.startswith(str(YEAR)) & (results["circuit_id"] == CIRCUITS[circuit][1])
-    return results[mine], results[~mine]
-
-
-def load_first_laps(without=None):
-    """First lap of each stored race, for `calibration.fit_start`, except that of a circuit."""
-    first_laps = {}
-    for circuit in CIRCUITS:
-        race = f"{YEAR}_{circuit}"
-        if circuit == without or race not in files.stored_races():
-            continue
-        table = files.load_lap_table(race)
-        times = table[table["lap"] == 1].set_index("car")["H"]
-        places = calibration.starting_places(load_grid(circuit)[0])
-        cars = pd.DataFrame({"place": places, "H": times})
-        first_laps[race] = (cars, table.loc[table["clean"], "lap_time_s"].median())
-    return first_laps
+    return races.load_grid(f"{YEAR}_{circuit}")
 
 
 def load_race(circuit):
-    """Race of a calibrated circuit, from its real grid, and the cars that are left out."""
-    config = files.load_config(f"{YEAR}_{circuit}")
-    result, _ = load_grid(circuit)
-    places = calibration.starting_places(result)
-    cars = list(config["lap_time"]["base"]["cars"])
-    start = calibration.fit_start(load_first_laps())
-    places, laps = places.loc[cars].rank(), int(result["laps"].max())
-    race = monte_carlo.Race(config, laps, places, start, load_tyres(circuit))
-    return race, sorted(set(result["driver_number"]) - set(cars))
+    race = f"{YEAR}_{circuit}"
+    return races.load_race(race, files.load_config(race))
 
 
-def load_tyres(circuit):
-    return monte_carlo.starting_tyres(files.load_raw(f"{YEAR}_{circuit}")["stints"])
+def load_question(circuit, pace):
+    race = f"{YEAR}_{circuit}"
+    return races.load_question(race, files.load_config(race), pace)
+
+
+def load_before_race(race):
+    return races.load_before_race(race, files.load_config(race))
 
 
 def run_race(circuit, seed, n, scenario):
@@ -315,21 +292,6 @@ def run_race(circuit, seed, n, scenario):
     print(positions.loc[table.index].round(3).to_string())
     laps = pd.Series(counts.stop_lap.sum(axis=0) / (n * len(cars)), name="stops per car")
     print("\nStops per car on each lap:", laps[laps > 0].round(3).to_dict())
-
-
-def load_question(circuit, pace):
-    """Race of a question, with the pace the cars had in it or, with `before`, that of the races run
-    earlier, as the pitwall does, and the first lap of the other races. Also the cars left out."""
-    if pace == "race":
-        return load_race(circuit)
-    raw, config, _ = load_before_race(f"{YEAR}_{circuit}")
-    result, _ = load_grid(circuit)
-    places = calibration.starting_places(result)
-    places = places.loc[list(config["lap_time"]["base"]["cars"])].rank()
-    start = calibration.fit_start(load_first_laps(without=circuit))
-    tyres = monte_carlo.starting_tyres(raw["stints"])
-    race = monte_carlo.Race(config, int(result["laps"].max()), places, start, tyres)
-    return race, sorted(set(result["driver_number"]) - set(places.index))
 
 
 PACE_USED = {
@@ -358,7 +320,8 @@ def open_question(args, parser):
     if left_out:
         print("Without clean laps to know their pace, so they do not race:", *left_out)
     print(f"{PACE_USED[args.pace]}\n{SAME_RACE}\n")
-    warned = {"known_limits": KNOWN_LIMITS.get(args.circuit), "pace": PACE_USED[args.pace]}
+    limits = files.load_known_limits().get(f"{YEAR}_{args.circuit}")
+    warned = {"known_limits": limits, "pace": PACE_USED[args.pace]}
     return race, warned | {"parameters": SAME_RACE, "left_out": left_out}
 
 
@@ -480,8 +443,8 @@ def run_stops(circuit, seed):
     print(f"{name}: stops of the real race, and of simulated ones from its gaps after lap 1")
     print("together: pairs that started on the same compound and made their first stop on the same lap")
     print("neutralized: stops under a safety car or a VSC\n\nreal:", pd.Series(real).round(3).to_dict())
-    for option, races in simulated.items():
-        found = races.describe(percentiles=[0.025, 0.975]).loc[["count", "mean", "std", "2.5%", "97.5%"]]
+    for option, some in simulated.items():
+        found = some.describe(percentiles=[0.025, 0.975]).loc[["count", "mean", "std", "2.5%", "97.5%"]]
         print(f"\nwith {option}:", found.round(3).to_string(), sep="\n")
 
 
@@ -599,20 +562,6 @@ def run_pitwall(args, parser):
     follow_race(race, raw, config, cars.index(args.car), args)
 
 
-def load_before_race(race):
-    """Raw tables of a race, the file of its circuit with the pace of the cars in the races run before
-    it, and those races."""
-    raw = files.load_raw(race)
-    start = raw["laps"]["date_start"].min()
-    others = [name for name in files.stored_races() if name != race]
-    earlier = [r for r in others if files.load_raw(r)["laps"]["date_start"].min() < start]
-    pace = calibration.pace_in_races({name: files.load_lap_table(name) for name in earlier})
-    cars = sorted(raw["results"]["driver_number"])
-    if missing := sorted(set(cars) - set(pace.index)):
-        raise ValueError(f"no pace in the earlier races for cars {missing}")
-    return raw, calibration.with_other_pace(files.load_config(race), pace.loc[cars]), earlier
-
-
 def show_origins(race, args, config, earlier):
     pace = config["lap_time"]["base"]["cars"][args.car]
     print(f"{race}, car {args.car}, seed {args.seed}\n")
@@ -631,42 +580,21 @@ def follow_race(race, raw, config, car, args):
     """One recommendation per lap, from the real state of the race on that lap."""
     laps, cars = int(raw["results"]["laps"].max()), list(config["lap_time"]["base"]["cars"])
     table = files.load_lap_table(race)  # the whole race: only for what the team did
-    # The source may have an empty lap after the last one of the race: there is nothing to decide there.
-    moments = tracking.decision_moments(raw, args.car).loc[:laps]
-    mean = policies.mean_parameters(config, laps)
-    tables = rollout.believed_tables(config, laps)
-    seed = compare.seed_of_engine(args.seed, 0)
-
-    def decide(lap):
-        started = time.perf_counter()
-        known = tracking.known_at(raw, moments[lap])
-        seen = calibration.build_lap_table(race, known)
-        tracked = tracking.track(known, seen, cars, args.car, lap, moments, mean)
-        now = tracking.correct_pace(config, seen[seen["clean"]])
-        model = rollout.Model(now, laps, car, tables)
-        model.prepare(seed)
-        left = args.time - (time.perf_counter() - started)
-        advice = tracking.advise(tracked.state, car, model, left, seed)
-        return tracked, now, model, advice, time.perf_counter() - started
-
-    decide(moments.index[0])  # to compile
     print(LEGEND)
     rows, saved, seconds, predicted, missing, short = [], [], [], [], [], 0
-    for lap in moments.index:
-        tracked, now, model, advice, spent = decide(lap)
-        real = tracking.real_action(table, args.car, lap)
-        loss = mean.typical_loss[0, tracked.state.z[0]]
-        out = tracking.after_pitting(tracked.state, car, loss, cars)
-        rows.append(tracking.describe(tracked.state, car, advice, out, tracked.missing, real))
+    for told in tracking.follow(race, raw, config, args.car, args.time, args.seed):
+        tracked, advice, state = told.tracked, told.advice, told.tracked.state
+        real = tracking.real_action(table, args.car, state.t)
+        rows.append(tracking.describe(state, car, advice, told.out, tracked.missing, real))
         print_row(rows[-1], header=len(rows) % 20 == 1)
-        saved.append(tracking.pack(tracked.state, now, advice, out, tracked.missing))
-        seconds.append(spent)
-        found = tracking.predict(tracked.state, model, seed).assign(car=cars)
-        predicted.append(found[tracked.state.alive[0] == 1])
+        saved.append(tracking.pack(state, told.config, advice, told.out, tracked.missing))
+        seconds.append(told.seconds)
+        found = tracking.predict(state, told.model, told.seed).assign(car=cars)
+        predicted.append(found[state.alive[0] == 1])
         missing += tracked.missing
         short += not advice.calibrated.enough
     show_summary(pd.DataFrame(rows), seconds, short, args)
-    pace = now["lap_time"]["base"]["cars"][args.car]
+    pace = told.config["lap_time"]["base"]["cars"][args.car]
     print(f"Pace of car {args.car} at the end: {pace['value']:.2f} ± {pace['error']:.2f} s")
     show_tracking(raw["results"], pd.concat(predicted), pd.Series(missing, dtype=int))
     name = f"{race}_car{args.car}_seed{args.seed}"
@@ -765,8 +693,8 @@ def run_validation(circuit, seed, n):
     if missing:
         raise ValueError(f"no pace in the other races for cars {missing}")
     config = calibration.with_other_pace(config, pace.loc[places.index])
-    start = calibration.fit_start(load_first_laps(without=circuit))
-    race = monte_carlo.Race(config, int(result["laps"].max()), places, start, load_tyres(circuit))
+    start = calibration.fit_start(races.load_first_laps(without=race_name))
+    race = monte_carlo.Race(config, int(result["laps"].max()), places, start, races.load_tyres(race_name))
     final = result.set_index("driver_number")["position"]
     by_car, scores = monte_carlo.validate(race, final, others, seed, n)
     print(f"{race_name}: pace of the cars from {len(tables)} other races, {n} simulated races")

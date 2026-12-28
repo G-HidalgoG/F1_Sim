@@ -1,0 +1,9 @@
+# Known limits accepted by the user, by race. They are said on screen wherever the circuit is used. The
+# figures are those of `reports/`: change them if the circuit is calibrated again.
+2026_austin: |-
+  In Austin, M2 is not shown to beat the base policy: 0.17 points per race in 160 simulated races, with
+  a 95% interval from -0.11 to 0.46, which includes zero.
+2026_catalunya: |-
+  Catalunya is less reliable than the other circuits. The simulated cars stop too often, 2.69 times
+  against 2.18 in the real race, and the simulator is too sure of the final positions: they come true
+  70 to 73% of the times when it says 87 to 88%.

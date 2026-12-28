@@ -46,7 +46,7 @@ Follow these rules strictly on every task. They apply regardless of programming 
 22. **Fair comparison:** Same compute time and same scenarios. Do not claim one engine is better without the interval of the difference.
 
 ### Git
-23. **`main` always works:** `./check.sh` passes on `main` at every commit. Each new block is built in its own branch, created from `main`, and never directly on `main`. Exception: Blocks 16 and 17 are both built in `questions`.
+23. **`main` always works:** `./check.sh` passes on `main` at every commit. Each new block is built in its own branch, created from `main`, and never directly on `main`. Exceptions: Blocks 16 and 17 are both built in `questions`, and Block 18 in `ui`, created from `questions`.
 24. **Commit and push:** When a block is ready for review, commit it and push it to its own branch, without asking again; do the same with the corrections of the review and the closing edits. This prevails over the "without committing" of `agents/builder.md`. Outside a block, commit only a fix or a spec change that the user has approved. Before each push, `./check.sh` must pass (except for spec-only changes) and `git status` must show no stray files. Never use `--force`, create remotes, or rewrite pushed commits. If the push fails, report it and stop.
     - **Merge only with approval:** Merge a branch into `main`, and push `main`, only when the user approves that block. Being ready, or having passed its review, is not an approval. If `main` has moved, first merge `main` into the branch and run `./check.sh` again there.
 25. **Messages:** One short line saying what was done, e.g. `Block 3: lap table`. No signatures or co-authors.

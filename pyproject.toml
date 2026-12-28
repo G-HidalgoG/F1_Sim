@@ -36,6 +36,7 @@ line-length = 100
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]  # `ui` is not part of the installed package
 markers = [
     "internet: needs an internet connection",
     "gpu: needs an NVIDIA GPU and the gpu dependency group",

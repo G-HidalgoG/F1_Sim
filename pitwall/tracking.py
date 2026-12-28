@@ -13,7 +13,7 @@ from dataclasses import dataclass, fields
 import numpy as np
 import pandas as pd
 
-from pitwall import calibration
+from pitwall import calibration, policies
 from pitwall.core_numba import simulate
 from pitwall.engines import compare, rollout
 from pitwall.state import ACTION_COMPOUND, CONTINUE, GREEN, SAFETY_CAR, VSC, State, positions
@@ -40,6 +40,50 @@ class Advice:
 
     calibrated: rollout.Recommendation
     easy: rollout.Recommendation
+
+
+@dataclass
+class Decision:
+    """All there is about the decision for a lap."""
+
+    tracked: Tracked
+    config: dict  # with the pace corrected until then
+    model: rollout.Model
+    seed: int  # of the engine
+    advice: Advice
+    out: dict  # from `after_pitting`
+    seconds: float
+
+
+def follow(race: str, raw: dict, config: dict, number: int, time_limit: float, seed: int):
+    """Follow a race with one car, and give the `Decision` for each lap, from the real state on that lap.
+    `config` has the pace of before the race, and `time_limit` is that of each lap."""
+    laps, cars = int(raw["results"]["laps"].max()), list(config["lap_time"]["base"]["cars"])
+    car = cars.index(number)
+    # The source may have an empty lap after the last one of the race: there is nothing to decide there.
+    moments = decision_moments(raw, number).loc[:laps]
+    mean = policies.mean_parameters(config, laps)
+    tables = rollout.believed_tables(config, laps)
+    engine_seed = compare.seed_of_engine(seed, 0)
+
+    def decide(lap):
+        started = time.perf_counter()
+        known = known_at(raw, moments[lap])
+        seen = calibration.build_lap_table(race, known)
+        tracked = track(known, seen, cars, number, lap, moments, mean)
+        now = correct_pace(config, seen[seen["clean"]])
+        model = rollout.Model(now, laps, car, tables)
+        model.prepare(engine_seed)
+        left = time_limit - (time.perf_counter() - started)
+        advice = advise(tracked.state, car, model, left, engine_seed)
+        seconds = time.perf_counter() - started
+        loss = mean.typical_loss[0, tracked.state.z[0]]
+        out = after_pitting(tracked.state, car, loss, cars)
+        return Decision(tracked, now, model, engine_seed, advice, out, seconds)
+
+    decide(moments.index[0])  # to compile
+    for lap in moments.index:
+        yield decide(lap)
 
 
 # What is known

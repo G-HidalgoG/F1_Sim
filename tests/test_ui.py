@@ -1,0 +1,471 @@
+"""The visual interface: U1 to U9 (specs/ui.md)."""
+
+import http.client
+import json
+import re
+import shutil
+import subprocess
+import threading
+import time
+
+import numpy as np
+import pytest
+from test_monte_carlo import load_main
+
+from pitwall import explain, monte_carlo, story, tracking
+from pitwall.engines import rollout
+from pitwall.io import files, races
+from ui import answers, catalog, options, server, store, tabs
+from ui.jobs import Busy, Jobs
+
+AUSTIN = "2026_austin"
+CAR = 63
+EXPLAIN = {
+    "calibration": AUSTIN,
+    "pace": "race",
+    "car": CAR,
+    "target": "podium",
+    "races": 300,
+    "seed": 4,
+}
+
+
+def nothing(*_):
+    """Progress that nobody looks at."""
+
+
+@pytest.fixture(scope="module", autouse=True)
+def stored_race():
+    if AUSTIN not in files.stored_races() or not files.has_history():
+        pytest.skip("no stored data: run `python main.py data`")
+
+
+@pytest.fixture
+def results(tmp_path, monkeypatch):
+    monkeypatch.setattr(store, "RESULTS_DIR", tmp_path / "results")
+    return tmp_path / "results"
+
+
+@pytest.fixture
+def ask(results):
+    """A server on a free port, and a function to ask it."""
+    running = server.create(0)
+    threading.Thread(target=running.serve_forever, daemon=True).start()
+    port = running.server_address[1]
+
+    def request(path, body=None, raw=False, **headers):
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
+        if body is not None:
+            headers = {"Content-Type": "application/json"} | headers
+            body = body if isinstance(body, str) else json.dumps(body)
+        connection.request("GET" if body is None else "POST", path, body, headers)
+        response = connection.getresponse()
+        content = response.read()
+        connection.close()
+        return response.status, content.decode() if raw else json.loads(content)
+
+    yield request
+    running.shutdown()
+    running.server_close()
+
+
+def finished(ask):
+    for _ in range(600):
+        job = ask("/api/job")[1]
+        if job["state"] != "running":
+            return job
+        time.sleep(0.05)
+    raise TimeoutError
+
+
+# U1
+
+
+def test_u1_a_copy_of_a_config_under_another_name_appears_by_itself(tmp_path, monkeypatch, ask):
+    folder = tmp_path / "configs"
+    shutil.copytree(files.CONFIG_DIR, folder)
+    shutil.copy(folder / f"{AUSTIN}.yaml", folder / "2026_austin_second.yaml")
+    monkeypatch.setattr(files, "CONFIG_DIR", folder)
+    circuits = {one["calibration"]: one for one in ask("/api/catalog")[1]["circuits"]}
+    assert set(circuits) == {*(p.stem for p in folder.glob("2026_*.yaml"))}
+    one, other = circuits[AUSTIN], circuits["2026_austin_second"]
+    assert (
+        other | {"calibration": AUSTIN} == one and one["laps"] == 56 and len(one["drivers"]) == 22
+    )
+    assert "not shown to beat" in other["limits"][0]
+    given = {"calibration": "2026_austin_second", "pace": "race", "car": "1", "target": "podium"}
+    given |= {"races": "100", "seed": "1"}
+    assert ask("/api/jobs", {"tab": "explain", "options": given})[0] == 200
+    assert finished(ask)["state"] == "done"
+    address = "&".join(f"{k}={v}" for k, v in given.items())
+    assert ask(f"/api/answer?tab=explain&{address}")[0] == 200
+    assert ask(f"/api/answer?tab=explain&{address.replace('_second', '')}")[0] == 404
+
+
+def test_the_catalog_only_has_circuits_with_their_race_stored(monkeypatch):
+    monkeypatch.setattr(files, "stored_races", lambda: [AUSTIN])
+    assert [one["calibration"] for one in catalog.everything()] == [AUSTIN]
+
+
+def test_the_drivers_have_a_name_and_their_place_on_the_grid():
+    drivers = {one["car"]: one for one in catalog.describe(AUSTIN)["drivers"]}
+    assert drivers[CAR] == {"car": CAR, "name": "Russell", "grid": 6, "simulated": True}
+    assert drivers[3]["name"] == "Verstappen" and not drivers[87]["simulated"]
+
+
+# U2
+
+
+def test_u2_the_recommendations_are_those_of_the_terminal(tmp_path, monkeypatch, capsys):
+    """Four laps with the real engine, one of them with its real stop, number by number."""
+    moments = tracking.decision_moments
+    some = [2, 17, 23, 40]
+    monkeypatch.setattr(
+        tracking, "decision_moments", lambda raw, car: Laps(moments(raw, car), some)
+    )
+    monkeypatch.setattr(files, "DECISIONS_DIR", tmp_path / "results" / "pitwall")
+    command = ["main.py", "pitwall", "--race", "austin", "--car", str(CAR), "--time", "60"]
+    monkeypatch.setattr("sys.argv", command)
+    load_main().main()
+    assert "RECOMMENDED" in capsys.readouterr().out
+    saved = files.load_decisions(f"{AUSTIN}_car{CAR}_seed0")["decisions"]
+    seen = []
+    given = {"calibration": AUSTIN, "car": CAR, "seed": 0}
+    found = answers.pitwall(given, lambda done, total: seen.append(done))["decisions"]
+    assert [one["lap"] for one in found] == some and seen == [0, 1, 2, 3, 4]
+    for mine, terminal in zip(found, saved):
+        for name, its in (("advice", "calibrated"), ("easy", "easy")):
+            assert mine[name]["action"] == terminal[its]["action"]
+            np.testing.assert_array_equal(mine[name]["values"], terminal[its]["values"])
+            assert mine[name]["enough"] == terminal[its]["enough"]
+        assert mine["out"] == terminal["after_pitting"] and mine["doubtful"] == terminal["doubtful"]
+        for share in mine["chances"].values():
+            assert (np.diff(share) >= 0).all() and share[-1] == 1
+        # The objective of the engine, worked out from the shown chances: points, and 0.1 per place.
+        size = len(mine["chances"][0])
+        value = np.append(monte_carlo.POINTS, np.zeros(size))[:size] + 0.1 * (
+            size - 1 - np.arange(size)
+        )
+        for action, share in mine["chances"].items():
+            if terminal["calibrated"]["blocks"] == rollout.MOST:  # the same races
+                expected = mine["advice"]["values"][action]
+                assert np.diff(share, prepend=0) @ value == pytest.approx(expected, abs=0.01)
+    assert any(terminal["calibrated"]["blocks"] == rollout.MOST for terminal in saved)
+    assert found[2]["team"] == 3 and found[1]["team"] == 0
+
+
+class Laps:
+    """Decision moments of a few laps, in the way that `tracking.follow` and `answers` read them."""
+
+    def __init__(self, moments, some):
+        self.moments, self.index = moments, some
+        self.loc = self
+
+    def __getitem__(self, key):
+        return self if isinstance(key, slice) else self.moments[key]
+
+    def __len__(self):
+        return len(self.index)
+
+
+# U3
+
+
+def test_u3_what_has_to_happen_is_the_answer_of_explain():
+    seen = []
+    found = answers.what_has_to_happen(EXPLAIN, lambda done, total: seen.append((done, total)))
+    race, left_out = races.load_question(AUSTIN, files.load_config(AUSTIN), "race")
+    direct = explain.explain(race, CAR, "podium", 300, 4)
+    events = direct["events"]
+    expected = events[events["shown"]].drop(columns="shown")
+    assert files.json_ready(found["events"]) == files.json_ready(expected)
+    assert found["probability"] == direct["probability"] and found["left_out"] == left_out == [87]
+    assert [one["scenario"] for one in found["races"]] == [
+        one["scenario"] for one in direct["races"]
+    ]
+    for one in found["races"]:
+        picture = story.picture(monte_carlo.one_race(race, 4, one["scenario"]), race.places)
+        assert one["race"] == picture and one["moments"] == story.tell(picture, CAR)
+        assert picture["position"][CAR][-1] <= 3
+    assert seen[0] == (0, 300) and seen[-1] == (300, 300)
+    share = direct["probability"]["value"]
+    assert f"finishes on the podium in {answers.percent(share)}" in found["sentences"][0]
+    assert "from 6th on the grid" in found["sentences"][0]
+
+
+def test_the_sentences_when_nothing_stands_out_or_nothing_is_reached():
+    found = {"probability": {"value": 0.0, "low": 0.0, "high": 0.004}, "reached": 0}
+    assert "nothing to compare" in answers.sentences(found, EXPLAIN | {"target": "4"}, 6)[1]
+    assert "finishes 4th or better" in answers.sentences(found, EXPLAIN | {"target": "4"}, 6)[0]
+    assert [answers.percent(x) for x in (0.123, 0.0128, 0.00042)] == ["12%", "1.3%", "0.042%"]
+
+
+def test_u3_simulate_is_the_answer_of_race():
+    given = {"calibration": AUSTIN, "pace": "race", "races": 300, "seed": 4}
+    found = answers.simulate(given, nothing)["cars"].set_index("car")
+    race, _ = races.load_race(AUSTIN, files.load_config(AUSTIN))
+    counts = monte_carlo.count_races(race, 4, 300)
+    direct = monte_carlo.summary(counts, list(race.places.index))
+    for name in ("position", "win", "podium", "stops", "finish"):
+        np.testing.assert_array_equal(found[name], direct[name].loc[found.index])
+    shares = np.array(found["positions"].tolist())
+    np.testing.assert_allclose(shares.sum(axis=1), 1)
+    np.testing.assert_allclose(shares[:, :10].sum(axis=1), found["in_points"])
+    assert found["position"].is_monotonic_increasing
+
+
+# U4
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"calibration": "../configs/2026_austin"},
+        {"calibration": "2026_nowhere"},
+        {"calibration": "known_limits"},
+        {"car": "999"},
+        {"car": "63; drop"},
+        {"car": "87"},  # without a pace in its own race
+        {"target": "23"},
+        {"target": "../x"},
+        {"races": "0"},
+        {"races": "100000000"},
+        {"races": "1e5"},
+        {"seed": "-1"},
+        {"seed": "4294967295"},
+        {"pace": "fast"},
+        {"other": "1"},
+    ],
+)
+def test_u4_wrong_values_are_refused(change, ask, results):
+    status, found = ask("/api/jobs", {"tab": "explain", "options": EXPLAIN | change})
+    assert status == 400 and found["error"]
+    address = "&".join(f"{k}={v}" for k, v in (EXPLAIN | change).items()).replace(" ", "%20")
+    assert ask(f"/api/answer?tab=explain&{address}")[0] == 400
+    assert ask("/api/job")[1]["state"] == "idle" and not results.exists()
+
+
+def test_u4_a_missing_option_and_what_is_not_json_are_refused(ask):
+    assert ask("/api/jobs", {"tab": "explain", "options": {"calibration": AUSTIN}})[0] == 400
+    assert ask("/api/jobs", {"tab": "explain", "options": [1]})[0] == 400
+    assert ask("/api/jobs", {"tab": "nothing", "options": {}})[0] == 404
+    assert ask("/api/jobs", "{not json")[0] == 400
+    assert ask("/api/jobs", "[1]")[0] == 400
+    assert ask("/api/jobs", {"options": "x" * 20_000})[0] == 400
+    assert ask("/api/jobs", {}, **{"Content-Type": "text/plain"})[0] == 400
+
+
+@pytest.mark.parametrize(
+    "path", ["/../server.py", "/%2e%2e/server.py", "/tabs", "/server.py", "/api/nothing", "/style"]
+)
+def test_u4_only_the_files_of_the_page_are_served(path, ask):
+    assert ask(path)[0] == 404
+
+
+def test_u4_only_its_own_page_can_ask(ask):
+    assert ask("/", raw=True)[0] == 200
+    assert ask("/api/catalog", Host="evil.example")[0] == 403
+    assert ask("/api/jobs", {"tab": "map", "options": {}}, Origin="http://evil.example")[0] == 403
+    assert server.HOST == "127.0.0.1"
+
+
+# U5
+
+
+def test_u5_one_calculation_at_a_time_that_can_be_cancelled(ask, results, monkeypatch):
+    steps, told = threading.Semaphore(0), []
+
+    def slow(_, progress):
+        for done in range(100):
+            progress(done, 100)
+            told.append(done)
+            steps.acquire(timeout=10)
+        return {"value": 1}
+
+    tab = tabs.Tab("slow", "Slow", "", {"calibration": options.calibration}, slow)
+    monkeypatch.setattr(server, "TABS", (tab,))
+    order = {"tab": "slow", "options": {"calibration": AUSTIN}}
+    assert ask("/api/jobs", order)[1]["state"] == "running"
+    status, found = ask("/api/jobs", order)
+    assert status == 409 and "another calculation" in found["error"]
+    seen = []
+    for _ in range(3):
+        steps.release()
+        time.sleep(0.05)
+        seen.append(ask("/api/job")[1]["done"])
+    assert seen == sorted(seen) and seen[-1] > seen[0] - 1 and seen[-1] == 3
+    ask("/api/cancel", {})
+    steps.release()
+    assert finished(ask)["state"] == "cancelled"
+    assert not results.exists() and ask(f"/api/answer?tab=slow&calibration={AUSTIN}")[0] == 404
+    steps.release(200)
+    assert ask("/api/jobs", order)[0] == 200  # and another one can start
+    assert finished(ask)["state"] == "done"
+    assert ask(f"/api/answer?tab=slow&calibration={AUSTIN}")[1]["answer"] == {"value": 1}
+    assert ask("/api/latest?tab=slow")[1] == [{"calibration": AUSTIN}]
+
+
+def test_u5_a_calculation_that_fails_says_why(capsys):
+    jobs = Jobs()
+    jobs.start({}, lambda progress: 1 / 0)
+    for _ in range(100):
+        if jobs.now()["state"] != "running":
+            break
+        time.sleep(0.02)
+    assert jobs.now()["state"] == "failed" and "ZeroDivisionError" in jobs.now()["error"]
+    held = threading.Event()
+    jobs.start({}, lambda progress: held.wait(10))
+    with pytest.raises(Busy):
+        jobs.start({}, nothing)
+    held.set()
+
+
+# U6
+
+
+def test_u6_a_result_is_out_of_date_when_the_config_or_the_code_changes(
+    results, tmp_path, monkeypatch
+):
+    root = tmp_path / "project"
+    for folder in ("pitwall", "ui", "configs"):
+        ignored = shutil.ignore_patterns("__pycache__")
+        shutil.copytree(store.ROOT / folder, root / folder, ignore=ignored)
+    monkeypatch.setattr(store, "ROOT", root)
+    monkeypatch.setattr(files, "CONFIG_DIR", root / "configs")
+    given = {"calibration": AUSTIN}
+    store.save("one", given, store.fingerprint(AUSTIN), {"value": np.float64(1.5)})
+    assert store.load("one", given)["changed"] == []
+    (root / "ui" / "static" / "style.css").write_text("")  # it calculates nothing
+    (root / "configs" / "2026_catalunya.yaml").write_text("other: 1")
+    assert store.load("one", given)["changed"] == []
+    for path, part in (
+        (root / "configs" / f"{AUSTIN}.yaml", "config"),
+        (root / "pitwall" / "car.py", "code"),
+    ):
+        before = path.read_text()
+        path.write_text(before + "\n# changed\n")
+        found = store.load("one", given)
+        assert found["changed"] == [part] and found["answer"] == {"value": 1.5}
+        path.write_text(before)
+    assert store.load("one", given)["changed"] == []
+
+
+# U7
+
+
+def test_u7_a_new_tab_is_a_file_and_a_line(ask, tmp_path, monkeypatch):
+    page = tmp_path / "static"
+    shutil.copytree(server.STATIC, page)
+    (page / "tabs" / "whatif.js").write_text("export default function open() {}")
+    line = tabs.Tab(
+        "whatif", "What if", "Says.", {"calibration": options.calibration}, lambda *_: {"x": 1}
+    )
+    monkeypatch.setattr(server, "STATIC", page)
+    monkeypatch.setattr(server, "TABS", (*tabs.TABS, line))
+    assert ask("/api/catalog")[1]["tabs"][-1]["title"] == "What if"
+    assert ask("/tabs/whatif.js", raw=True)[0] == 200
+    assert ask("/api/jobs", {"tab": "whatif", "options": {"calibration": AUSTIN}})[0] == 200
+    assert finished(ask)["state"] == "done"
+    assert ask(f"/api/answer?tab=whatif&calibration={AUSTIN}")[1]["answer"] == {"x": 1}
+
+
+def test_u7_every_tab_has_its_file():
+    assert {p.stem for p in (server.STATIC / "tabs").glob("*.js")} == {
+        tab.name for tab in tabs.TABS
+    }
+
+
+# U8
+
+
+def test_u8_pitwall_never_imports_from_ui():
+    for path in (store.ROOT / "pitwall").rglob("*.py"):
+        assert not re.search(r"^\s*(from|import) ui\b", path.read_text(), re.MULTILINE), path
+
+
+def test_u8_the_page_loads_nothing_from_outside_and_names_no_circuit_or_driver():
+    circuits = catalog.everything()
+    names = {driver["name"] for one in circuits for driver in one["drivers"]}
+    names |= {one["race"].split("_", 1)[1] for one in circuits}
+    for path in server.STATIC.rglob("*"):
+        if path.is_file():
+            content = path.read_text()
+            links = set(re.findall(r"https?://[^\"'\s)]+", content))
+            assert links <= {"http://www.w3.org/2000/svg"}, path
+            assert not [
+                name for name in names if re.search(rf"\b{name}\b", content, re.IGNORECASE)
+            ], path
+
+
+# U9
+
+
+def test_the_real_race_is_the_one_stored():
+    found = answers.real_race(AUSTIN, CAR)
+    race, table = found["race"], files.load_lap_table(AUSTIN)
+    official = files.load_raw(AUSTIN)["jolpica_laps"].merge(
+        files.load_raw(AUSTIN)["results"][["driver_id", "driver_number"]]
+    )
+    for car, rows in official.groupby("driver_number"):
+        rows = rows.sort_values("lap_number")
+        mine = race["position"][car]
+        assert len(mine) == len(rows)
+        assert np.mean(np.array(mine) == rows["position"].to_numpy()) > 0.95, car
+    assert set(race["retired"]) == {43, 77, 87} and race["grid"][CAR] == 6
+    assert race["stops"][CAR] == table.query("car == @CAR and pit_exit")["lap"].tolist() == [23]
+    assert found["moments"][-1]["text"].startswith("Finishes 8th after 56 laps")
+    assert race["track"][50:53] == [1, 1, 1]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_u9_nothing_from_later_is_drawn(tmp_path):
+    """The functions of the page give the same with the whole race and with one cut at that moment, where
+    everything from later is replaced."""
+    for name in ("race_view.js", "lib.js"):
+        shutil.copy(server.STATIC / name, tmp_path / name)
+    (tmp_path / "package.json").write_text('{"type": "module"}')
+    found = files.json_ready(answers.real_race(AUSTIN, CAR))
+    (tmp_path / "race.json").write_text(json.dumps(found))
+    (tmp_path / "try.js").write_text(TRY)
+    ran = subprocess.run(
+        ["node", "try.js"], check=False, cwd=tmp_path, capture_output=True, text=True, timeout=60
+    )
+    assert ran.returncode == 0, ran.stderr
+    assert json.loads(ran.stdout) == {"moments": 60, "whole": True}
+
+
+TRY = """
+import { readFileSync } from "fs";
+import assert from "assert";
+import { visible, toldUntil } from "./race_view.js";
+const { race, moments } = JSON.parse(readFileSync("race.json"));
+const end = Math.max(...Object.values(race.crossed).flat());
+let tried = 0;
+for (let i = 0; i < 60; i++) {
+  const now = (end * i) / 59 - (i === 59 ? 1 : 0);
+  const cut = structuredClone(race);
+  const done = {};
+  for (const car of Object.keys(race.position)) {
+    done[car] = race.crossed[car].filter((second) => second <= now).length;
+    for (let lap = done[car]; lap < race.position[car].length; lap++) {
+      cut.position[car][lap] = 99;
+      cut.compound[car][lap] = "LATER";
+      cut.crossed[car][lap] = 1e9 + lap;
+    }
+    cut.stops[car] = race.stops[car].filter((lap) => lap <= done[car]).concat(1000);
+    if (race.out_at[car] > now) cut.out_at[car] = 1e9;
+  }
+  const leader = Math.max(...Object.values(done));
+  cut.track = race.track.map((status, lap) => (lap < leader ? status : 2));
+  assert.deepStrictEqual(visible(cut, now), visible(race, now));
+  for (const moment of toldUntil(race, moments, 63, now)) {
+    assert(moment.lap <= leader);
+    const last = [...moment.text.matchAll(/[Ll]aps? (\\d+)(?: to (\\d+))?/g)].map((m) => Number(m[2] || m[1]));
+    assert(Math.max(0, ...last) <= leader, moment.text);
+    if (moment.kind !== "track") assert(race.crossed[moment.car][moment.lap - 1] <= now);
+  }
+  tried += 1;
+}
+const all = visible(race, null);
+console.log(JSON.stringify({ moments: tried, whole: all.position[63].length === race.position[63].length && all.out.length === 3 }));
+"""

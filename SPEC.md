@@ -18,9 +18,9 @@ Default decisions, to be confirmed on approval:
 Workflow files allowed by default (do not flag in audits): `AGENTS.md`, `Rules.md`, `01_Discovery.md`, `02_Change.md`, `templates/`, `agents/`, `RUNLOG.md`, `RUNLOG_ARCHIVE.md`, `check.sh`, `.gitignore`, `README.md`, `.claude/skills/`, `specs/`, and `docs/`.
 
 ```text
-main.py                    # entry point: data, race, calibrate, compare, pitwall, explain, story, whatif
+main.py                    # entry point: data, race, calibrate, compare, pitwall, explain, story, whatif, ui
 pyproject.toml
-configs/                   # parameters per circuit and grid, in YAML, with their origin
+configs/                   # parameters per circuit and grid, in YAML, with their origin, and known limits
 reports/                   # short results in Markdown
 pitwall/
   state.py                 # state and actions
@@ -47,6 +47,16 @@ pitwall/
     jolpica_source.py      # Jolpica adapter: checks and missing times
     live.py                # live adapter
     files.py               # YAML, local tables, and reports
+    races.py               # a stored race, ready to simulate or to follow
+ui/                        # visual interface: it imports from pitwall/, never the other way round
+  server.py                # local server, only on 127.0.0.1
+  tabs.py                  # list of tabs: one line for each one
+  catalog.py               # circuits, drivers, and limits, read from the files
+  options.py               # checks of the values received
+  answers.py               # what each tab calculates
+  jobs.py                  # one calculation at a time
+  store.py                 # results, with the fingerprint of the config and the code
+  static/                  # page, with one file per tab in tabs/
 tests/                     # test_<module>.py, and test_environment.py
 ```
 
@@ -73,6 +83,8 @@ Keep one thin entry point: `main.py`.
 
 In the three, `--pace race` (the default) uses the pace of the race itself and `--pace before` the one known before it, and the screen says which. `--seed` changes the random numbers. The answers are saved as JSON in `results/questions/`. They need the same data as `race` and `pitwall` (`specs/questions.md`).
 
+`python main.py ui` opens the visual interface in the browser: what has to happen, full races, and the pitwall of a past race, on one lap chart (`specs/ui.md`). `--port` changes the port, and `--no-browser` only starts the server. The results are stored in `results/ui/`.
+
 If the traffic loss of a circuit is zero or negative, the circuit is accepted, but its report and `calibrate`, `race`, `compare`, and `pitwall` say that M2 will add little there. The same commands say the known limits of a circuit: that Catalunya is less reliable, and that in Austin M2 is not shown to beat the base policy.
 
 Specs, one per area. Open only the ones the block asks for:
@@ -86,6 +98,7 @@ Specs, one per area. Open only the ones the block asks for:
 - [Engines](./specs/engines.md) — decision engines and their comparison.
 - [Pitwall](./specs/pitwall.md) — race tracking and recommendation.
 - [Questions](./specs/questions.md) — what has to happen, and what if.
+- [Visual interface](./specs/ui.md) — layout, tabs, structure, and tests.
 
 | Module | Type (logic / I/O) | Input | Output |
 | --- | --- | --- | --- |
@@ -102,6 +115,7 @@ Specs, one per area. Open only the ones the block asks for:
 | `pitwall/story.py` | logic | every lap of a race, car | the moments of the race, as data and as text |
 | `pitwall/whatif.py` | logic | state, car, plans, rivals, parameters, seed | comparison with the real plan, and plans in order |
 | `pitwall/io/*` | I/O | network or disk | tables and files |
+| `ui/*` | entry point | requests of the page | results of the other modules, as JSON |
 
 `car.py`, `track.py`, and `rng.py` are single-car functions, written once, decorated with `@njit`, and called the same way by every version of the core. The fallback, if Block 1 shows that this fails, is in `specs/compute.md`.
 
@@ -246,6 +260,14 @@ Build one block at a time, in the order they are listed (Block 13 goes between 5
 - **Context:** `specs/state.md`, `specs/policies.md`, `specs/engines.md`, `specs/pitwall.md`, `specs/questions.md`
 - **Files:** `pitwall/whatif.py`, `main.py`, `tests/test_whatif.py`, `reports/questions.md`
 - **Done when:** Q7 to Q14; the report has one plan and one search per circuit, with their times; and `race` and `pitwall` print the same as before.
+- **Parallel subtasks (optional):** none
+
+### Block 18 — Visual interface
+- **Goal:** `ui`: the answers of `explain`, `story`, `race`, and `pitwall` in the browser, without new models.
+- **Depends on:** 16
+- **Context:** `specs/ui.md`, `specs/questions.md`, `specs/pitwall.md`
+- **Files:** `ui/`, `tests/test_ui.py`, `main.py`, `pitwall/io/races.py`, `pitwall/io/files.py`, `pitwall/io/openf1_source.py`, `pitwall/tracking.py`, `pitwall/monte_carlo.py`, `pitwall/story.py`, `configs/known_limits.yaml`, `pyproject.toml`, `README.md`
+- **Done when:** U1 to U9; each tab has been opened in a browser and corrected; and the other commands print the same as before.
 - **Parallel subtasks (optional):** none
 
 Blocks 9 and 10 are independent of each other and can run in parallel. Blocks 16 and 17 do not depend on 7, 9, 10, or 12, nor these on them.

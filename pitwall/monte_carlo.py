@@ -65,13 +65,15 @@ def count(state, policy, parameters, seed, scenarios) -> Counts:
     )
 
 
-def count_races(race: Race, seed: int, n: int) -> Counts:
-    """`n` races from the grid, in batches."""
+def count_races(race: Race, seed: int, n: int, progress=None) -> Counts:
+    """`n` races from the grid, in batches. `progress` is called after each one with the races done."""
     total = None
     for first in range(0, n, BATCH):
         scenarios = np.arange(first, min(first + BATCH, n))
         counts = count(*set_up(race, seed, scenarios), seed, scenarios)
         total = counts if total is None else total + counts
+        if progress:
+            progress(total.n)
     return total
 
 

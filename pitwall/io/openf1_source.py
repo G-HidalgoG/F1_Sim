@@ -10,6 +10,7 @@ import requests
 
 _URL = "https://api.openf1.org/v1"
 _TIMEOUT_S = 30
+_HEAVY_PAUSE_S = 2.5  # besides the other: 20 requests per minute, under its limit of 30
 _PAUSE_S = 0.5  # before each request; it answers 429 to several requests in a row
 
 
@@ -20,6 +21,24 @@ def find_race(year: int, circuit: str) -> int:
     if len(sessions) != 1:
         raise ValueError(f"Expected one race for {year} {circuit}, found {len(sessions)}")
     return int(sessions["session_key"].iloc[0])
+
+
+def find_race_on(day: str) -> int:
+    """Session key of the race that started on a day, in UTC."""
+    query = {"session_name": "Race", "date_start>": f"{day}T00:00:00", "date_start<": f"{day}T23:59:59"}
+    sessions = _get("sessions", query, ["session_key"])
+    if len(sessions) != 1:
+        raise ValueError(f"Expected one race on {day}, found {len(sessions)}")
+    return int(sessions["session_key"].iloc[0])
+
+
+def load_location(session_key: int, car: int, start: pd.Timestamp, end: pd.Timestamp) -> pd.DataFrame:
+    """Where a car was, about 4 times per second, in the units of the source. Each car is a heavy
+    request, so there is a longer pause."""
+    time.sleep(_HEAVY_PAUSE_S)
+    query = {"session_key": session_key, "driver_number": car}
+    query |= {"date>": start.isoformat()[:19], "date<": end.isoformat()[:19]}
+    return _get("location", query, ["date", "driver_number", "x", "y"])
 
 
 def load_laps(session_key: int) -> pd.DataFrame:

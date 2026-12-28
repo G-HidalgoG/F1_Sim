@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pitwall</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<div class="top">
+<header class="bar">
+  <label>Circuit <select id="circuit"></select></label>
+  <label>Driver <select id="driver"></select></label>
+  <label>Calibration <select id="calibration"></select></label>
+  <nav id="tabs" aria-label="Views"></nav>
+  <button id="clean" title="Hide the menus, to record the screen. Esc brings them back">Clean view</button>
+</header>
+<p class="notice" id="notice"></p>
+</div>
+<main id="view"></main>
+<aside id="job" class="job" hidden></aside>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

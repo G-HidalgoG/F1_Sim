@@ -57,9 +57,9 @@ def tell(race: dict, car: int, everything: bool = False, names: dict | None = No
                 if other not in told and lap <= len(race["position"][other]):
                     moments += _other_lap(race, other, lap, names)
     if car not in race["retired"]:
-        last = race["position"][car][-1]
-        text = f"Finishes {ordinal(last)} after {race['laps']} laps, {_number_of_stops(race, car)}."
-        moments.append(_moment(race["laps"], "finish", car, last, text))
+        last, ran = race["position"][car][-1], len(race["position"][car])
+        text = f"Finishes {ordinal(last)} after {ran} laps, {_number_of_stops(race, car)}."
+        moments.append(_moment(ran, "finish", car, last, text))
     return moments
 
 

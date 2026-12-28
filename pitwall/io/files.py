@@ -40,6 +40,19 @@ def load_raw(race: str) -> dict[str, pd.DataFrame]:
     return {name: pd.read_parquet(_raw_path(race, name)) for name in RAW_TABLES}
 
 
+def has_location(race: str) -> bool:
+    return _raw_path(race, "location").exists()
+
+
+def save_location(race: str, table: pd.DataFrame) -> None:
+    """Where the cars were during a race, which only the visual interface uses."""
+    _write(table, _raw_path(race, "location"))
+
+
+def load_location(race: str) -> pd.DataFrame:
+    return pd.read_parquet(_raw_path(race, "location"))
+
+
 def save_history(tables: dict[str, pd.DataFrame]) -> None:
     """Tables of several seasons, to know how often things happen."""
     for name in HISTORY_TABLES:
@@ -83,6 +96,11 @@ def save_config(race: str, parameters: dict) -> None:
 
 def load_config(race: str) -> dict:
     return yaml.safe_load((CONFIG_DIR / f"{race}.yaml").read_text())
+
+
+def load_known_limits() -> dict:
+    """What is known to fail in some races, by race, as text."""
+    return yaml.safe_load((CONFIG_DIR / "known_limits.yaml").read_text())
 
 
 def save_decisions(name: str, content: dict) -> Path:
