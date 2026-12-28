@@ -340,8 +340,12 @@ known and also how much it changes from one race to another.""",
 }
 
 
+SAME_RACE = "The parameters of the circuit come from this same race."
+
+
 def open_question(args, parser):
-    """Load the race of a question and say what has to be known to read the answer."""
+    """Load the race of a question and say what has to be known to read the answer. It also returns what
+    it has said, for the results file."""
     if args.seed < 0:
         parser.error("--seed cannot be negative")
     race, left_out = load_question(args.circuit, args.pace)
@@ -353,9 +357,9 @@ def open_question(args, parser):
     print(f"{YEAR}_{args.circuit}: {race.laps} laps, {len(cars)} cars, seed {args.seed}")
     if left_out:
         print("Without clean laps to know their pace, so they do not race:", *left_out)
-    print(PACE_USED[args.pace])
-    print("The parameters of the circuit come from this same race.\n")
-    return race
+    print(f"{PACE_USED[args.pace]}\n{SAME_RACE}\n")
+    warned = {"known_limits": KNOWN_LIMITS.get(args.circuit), "pace": PACE_USED[args.pace]}
+    return race, warned | {"parameters": SAME_RACE, "left_out": left_out}
 
 
 def tell_race(race, args, scenario, everything=False):
@@ -371,20 +375,22 @@ def run_explain(args, parser):
         explain.target_position(args.target)
     except ValueError as error:
         parser.error(f"--target: {error}")
-    race = open_question(args, parser)
+    race, warned = open_question(args, parser)
     found = explain.explain(race, args.car, args.target, args.N, args.seed)
     show_explanation(found, args)
     for one in found["races"]:
         one |= tell_race(race, args, one["scenario"])
     question = {name: getattr(args, name) for name in ("circuit", "car", "target", "pace", "seed")}
-    limits = {"known_limits": KNOWN_LIMITS.get(args.circuit), "pace": PACE_USED[args.pace]}
     name = f"explain_{args.circuit}_car{args.car}_{args.target}_{args.pace}_N{args.N}_seed{args.seed}"
-    path = files.save_answer(name, question | {"warnings": limits | {"cause": CAUSE}} | found)
-    print(f"\nSaved in {path.relative_to(files.DATA_DIR.parent)}")
+    path = files.save_answer(name, question | {"warnings": warned | {"cause": CAUSE}} | found)
+    print(f"\nSaved in {path.relative_to(files.ANSWERS_DIR.parents[1])}")
 
 
 CAUSE = """This shows what goes together with the result, not what causes it. The cars react to the safety cars,
 so a stop on a certain lap may only be the trace of a safety car."""
+
+
+SHOWN = 20  # events of each kind
 
 
 def show_explanation(found, args):
@@ -404,14 +410,21 @@ def show_explanation(found, args):
         return
     print("\nEach event: how often it happens when the target is reached and in general, their ratio with its")
     print("95% interval, the races with both, and the difference in points. `~`: not clearly different from")
-    print("chance, or too few races to tell.")
+    print("chance.")
     events = found["events"][found["events"]["shown"]]
     for title, some in (
         ("LUCK", events[~events["decision"]]),
         ("DECISIONS", events[events["decision"]]),
     ):
-        some = some[some["enough"]].sort_values("importance", ascending=False, kind="stable")
-        print(f"\n{title}\n{rates_text(some.head(20))}")
+        told = some[some["enough"]].sort_values("importance", ascending=False, kind="stable")
+        print(f"\n{title}")
+        if len(told):
+            print(rates_text(told.head(SHOWN)))
+        more, few = told.iloc[SHOWN:], len(some) - len(told)
+        if len(more):
+            print(f"And {len(more)} more in the file, {more['clear'].sum()} of them clearly different.")
+        if few:
+            print(f"Not shown, because there are too few races to tell: {few} events.")
     if len(found["pairs"]):
         pairs = found["pairs"].assign(event=lambda t: t["event"] + " + " + t["and"])
         print(f"\nPAIRS, both more frequent with the target\n{rates_text(pairs)}")
@@ -445,16 +458,17 @@ SIMULATED = "This is a simulated race, not a real one."
 def run_story(args, parser):
     if args.scenario < 0:
         parser.error("--scenario cannot be negative")
-    race = open_question(args, parser)
+    race, warned = open_question(args, parser)
     told = tell_race(race, args, args.scenario, args.all)
     print(f"{SIMULATED} Race {args.scenario}, car {args.car}:\n")
     for moment in told["moments"]:
         print(moment["text"])
     whole = "_all" if args.all else ""
     name = f"story_{args.circuit}_car{args.car}_race{args.scenario}_{args.pace}_seed{args.seed}{whole}"
-    question = {name: getattr(args, name) for name in ("circuit", "car", "scenario", "pace", "seed")}
-    path = files.save_answer(name, question | {"simulated": True, "note": SIMULATED} | told)
-    print(f"\nSaved in {path.relative_to(files.DATA_DIR.parent)}")
+    question = {name: getattr(args, name) for name in ("circuit", "car", "scenario", "all", "pace", "seed")}
+    question |= {"simulated": True, "note": SIMULATED, "warnings": warned}
+    path = files.save_answer(name, question | told)
+    print(f"\nSaved in {path.relative_to(files.ANSWERS_DIR.parents[1])}")
 
 
 def run_stops(circuit, seed):

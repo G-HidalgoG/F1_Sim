@@ -41,7 +41,8 @@ def tell(race: dict, car: int, everything: bool = False, names: dict | None = No
     `kind`, the `text`, and the position of the car after it. With `everything`, also those of the
     others that do not affect the car."""
     names = names or {other: f"car {other}" for other in race["grid"]}
-    moments = [_start(race, car, names)]
+    start = _start(race, car, names)
+    moments = [start, *_out_on_lap_1(race, car, start, everything, names)]
     last = race["laps"] if everything else len(race["position"][car])
     for lap in range(2, last + 1):
         moments += _track(race, lap)
@@ -103,6 +104,31 @@ def _start(race, car, names):
     return _moment(1, "start", car, now, text, swaps)
 
 
+def _out_on_lap_1(race, car, start, everything, names):
+    """The retirements of the others on lap 1 that the start has not told: all, or those close to it."""
+    told, ours = {car, *(swap["car"] for swap in start["changes"])}, race["grid"][car]
+    return [
+        _moment(
+            1,
+            "rival retirement",
+            other,
+            race["position"][other][0],
+            f"Lap 1: {names[other]} retires.",
+        )
+        for other, lap in race["retired"].items()
+        if lap == 1
+        and other not in told
+        and (everything or abs(race["grid"][other] - ours) <= CLOSE)
+    ]
+
+
+def _retires(race, car, lap, before):
+    """A car can stop at the start of its last lap."""
+    stops = lap in race["stops"][car]
+    tyres = f"stops for {race['compound'][car][lap - 1].lower()} tyres and " if stops else ""
+    return f"{tyres}retires, when it was {ordinal(before)}."
+
+
 def _track(race, lap):
     status = race["track"][lap - 1]
     if status == GREEN or (lap > 1 and race["track"][lap - 2] == status):
@@ -119,7 +145,7 @@ def _own_lap(race, car, lap, names):
     """What happens to the car on a lap, in one sentence, and the rivals named in it."""
     before, now = _before(race, car, lap), race["position"][car][lap - 1]
     if race["retired"].get(car) == lap:
-        text = f"Lap {lap}: retires, when it was {ordinal(before)}."
+        text = f"Lap {lap}: {_retires(race, car, lap, before)}"
         return [_moment(lap, "retirement", car, now, text)], set()
     swaps, stops = changes(race, car, lap), lap in race["stops"][car]
     if not swaps and not stops:
@@ -146,7 +172,7 @@ def _other_lap(race, car, lap, names, passes=True):
     """The retirement, the stop, or the passes on track of another car on a lap."""
     before, now = _before(race, car, lap), race["position"][car][lap - 1]
     if race["retired"].get(car) == lap:
-        text = f"Lap {lap}: {names[car]} retires, when it was {ordinal(before)}."
+        text = f"Lap {lap}: {names[car]} {_retires(race, car, lap, before)}"
         return [_moment(lap, "rival retirement", car, now, text)]
     if lap in race["stops"][car]:
         tyres = race["compound"][car][lap - 1].lower()

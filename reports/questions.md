@@ -41,7 +41,7 @@ The 3 typical races look alike by design: they are the ones where the most commo
 
 ## Times
 
-100,000 races take about 25 s, everything included, with four of them running at once on the machine of [timings](timings.md). A story takes 0.1 s, plus the loading.
+100,000 races take 30 to 35 s, everything included, with four of them running at once on the machine of [timings](timings.md). A story takes 0.1 s, plus the loading.
 
 ## Known limits
 

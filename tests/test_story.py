@@ -130,6 +130,49 @@ def test_only_the_rivals_within_two_places_are_close():
     assert named == [3]
 
 
+def made(laps, cars=5, **more):
+    """A race where nothing changes, except for `more`."""
+    each = range(1, cars + 1)
+    race = {
+        "laps": laps, "grid": {car: car for car in each}, "position": {car: [car] * laps for car in each},
+        "compound": {car: ["SOFT"] * laps for car in each}, "stops": {car: [] for car in each},
+        "retired": {}, "track": [0] * laps,
+    }  # fmt: skip
+    return race | more
+
+
+def test_a_retirement_on_lap_1_of_a_car_behind_is_told():
+    """Car 3 is close to car 1, and car 5 is not."""
+    race = made(2, retired={3: 1, 5: 1})
+    race["position"] |= {3: [4], 5: [5], 4: [3, 3]}
+    three, five = "Lap 1: car 3 retires.", "Lap 1: car 5 retires."
+    for everything, expected in ((False, [three]), (True, [three, five])):
+        moments = story.tell(race, 1, everything)
+        assert [m["text"] for m in moments if m["kind"] == "rival retirement"] == expected
+
+
+def test_a_stop_on_the_lap_of_the_retirement_is_told():
+    race = made(3, retired={1: 2})
+    race["stops"][1] = [2]
+    race["position"] |= {1: [1, 5], 2: [2, 1, 1], 3: [3, 2, 2], 4: [4, 3, 3], 5: [5, 4, 4]}
+    race["compound"][1] = ["SOFT", "HARD"]
+    text = "stops for hard tyres and retires, when it was 1st."
+    assert story.tell(race, 1)[-1]["text"] == f"Lap 2: {text}"
+    assert f"Lap 2: car 1 {text}" in [m["text"] for m in story.tell(race, 5, everything=True)]
+
+
+def test_a_rival_is_close_by_its_place_before_the_lap():
+    """Car 5 stops 2 places behind car 3, and comes out next to car 8, which it was far from."""
+    race = made(2, cars=9)
+    race["position"] |= {5: [5, 8], 6: [6, 5], 7: [7, 6], 8: [8, 7]}
+    race["stops"][5] = [2]
+    told = {
+        car: [m["car"] for m in story.tell(race, car) if m["kind"] == "rival stop"]
+        for car in (3, 9)
+    }
+    assert told == {3: [5], 9: []}
+
+
 def test_why_each_place_changes():
     race = invented()
     assert story.changes(race, 1, 5) == [{"car": 4, "gained": False, "why": "own stop"}]

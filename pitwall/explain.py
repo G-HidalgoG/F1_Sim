@@ -111,7 +111,9 @@ def explain(
         "pairs": pair_table(events, table, tally),
         "stop_laps": stop_laps(tally),
         "scenarios": reached,
-        "races": races_to_show(race, car, events, limits, seed, reached, rivals),
+        "races": races_to_show(
+            race, car, events, limits, seed, reached, rivals, table["with_target"]
+        ),
     }
 
 
@@ -278,7 +280,8 @@ def compare(both, event, target, n, looked=None) -> pd.DataFrame:
     event, with the target, and of all of them.
 
     `clear` corrects the 5% of being wrong by the number of events `looked` at: by default, those that
-    can be judged. An event that never comes with the target gets the interval of half a race.
+    can be judged. An event that never comes with the target gets the interval of half a race, but
+    whether it is clear comes from the exact probability of that.
     """
     both, event, target, n = np.broadcast_arrays(
         *(np.asarray(x, float) for x in (both, event, target, n))
@@ -298,6 +301,9 @@ def compare(both, event, target, n, looked=None) -> pd.DataFrame:
     looked = max(int(judged.sum()), 1) if looked is None else looked
     limit = normal_quantile(1 - DOUBT / (2 * looked))
     clear = judged & (np.abs(middle) > limit * error)
+    # Without any race with both, how likely that would be by chance is known.
+    by_chance = np.exp(target * np.log1p(-np.minimum(general, 0.999999)))
+    clear = np.where(both == 0, judged & (by_chance < DOUBT / (2 * looked)), clear)
     return pd.DataFrame(
         {
             "with_target": rate,
@@ -401,9 +407,9 @@ def races_needed(reached: int, n: int) -> dict | None:
 # Races to look at
 
 
-def races_to_show(race, car, events, limits, seed, reached, rivals) -> list[dict]:
+def races_to_show(race, car, events, limits, seed, reached, rivals, share) -> list[dict]:
     """The most typical races among those that reach the target, by the rule of the spec, and others at
-    random, with the reason of each one."""
+    random, with the reason of each one. `share` is how often each event happens with the target."""
     if not len(reached):
         return []
     candidates = reached[:CANDIDATES]
@@ -411,7 +417,6 @@ def races_to_show(race, car, events, limits, seed, reached, rivals) -> list[dict
     used = [i for i, event in enumerate(events) if event.car in (None, car, *rivals)]
     score = typical_scores([events[i] for i in used], happened[:, used])
     order = most_typical(score, candidates)
-    share = happened.mean(axis=0)
     found = []
     for rank, i in enumerate(order, 1):
         facts = [

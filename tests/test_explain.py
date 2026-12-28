@@ -152,6 +152,18 @@ def test_an_event_that_is_rare_or_never_comes_with_the_target():
     assert found["ratio"][0] == 0 and found["low"][0] == 0 and 0 < found["high"][0] < 0.1
 
 
+def test_an_event_that_never_comes_with_the_target_is_not_less_clear_than_one_that_comes_once():
+    found = explain.compare([0, 1], [4000, 4000], 1000, 100_000, looked=100)
+    assert found["clear"].tolist() == [True, True]
+    # With 10 expected, none is seen by chance once in 22,000 times: not enough for 5,000 events.
+    assert not explain.compare(0, [1000], 1000, 100_000, looked=5000)["clear"][0]
+
+
+def test_the_importance_has_no_sign():
+    found = explain.compare([10, 90], [5000, 5000], 100, 10_000)
+    np.testing.assert_allclose(found["importance"], [40, 40])
+
+
 def test_the_decisions_are_only_compared_among_the_races_that_finish():
     events = [Event("track", None, "a", None), Event(DECISIONS, 1, "b", "stops")]
     tally, ones = Tally(), np.ones((2, 2), int)
@@ -199,6 +211,11 @@ def test_q5_pairs():
     found = explain.pair_table(events, table, tally)
     assert found[["event", "and"]].to_numpy().tolist() == [["a", "c"]]
     assert found["ratio"][0] == pytest.approx(2)
+    # With a decision, only the races where the car finishes count.
+    events[2] = Event(DECISIONS, 1, "c", "stops")
+    tally.pairs |= {"both": np.full((5, 5), 200), "finish": np.full((5, 5), 1000)}
+    pair = explain.pair_table(events, table, tally).iloc[0]
+    assert (pair["races"], pair["with_target"], pair["in_general"]) == (200, 200 / 900, 1000 / 9000)
     tally.counts["target"] = 999
     assert len(explain.pair_table(events, table, tally)) == 0
 
@@ -266,6 +283,61 @@ def test_q17_the_races_shown_follow_the_rule():
     ] * 2
 
 
+def test_q17_with_five_races_all_of_them_are_shown_once():
+    race = calibrated(CIRCUITS[2])
+    cars = list(race.config["lap_time"]["base"]["cars"])
+    events, reached = explain.event_list(cars, cars[0], race.laps), np.array([3, 8, 20, 21, 40])
+    limits, share = explain.pace_limits(race, SEED, 100), np.zeros(len(events))
+    for seed in range(5):
+        found = explain.races_to_show(
+            race, cars[0], events, limits, seed, reached, cars[1:9], share
+        )
+        assert sorted(one["scenario"] for one in found) == reached.tolist()
+
+
+def test_the_command_with_very_few_races_that_reach_the_target(tmp_path, monkeypatch, capsys):
+    """No event can be judged, but the races are shown and saved."""
+    main, race = load_main(), calibrated(CIRCUITS[2])
+    car = next(iter(race.config["lap_time"]["base"]["cars"]))
+    monkeypatch.setattr(main, "load_question", lambda circuit, pace: (race, [87]))
+    monkeypatch.setattr(files, "ANSWERS_DIR", tmp_path / "results" / "questions")
+    command = ["main.py", "explain", "--circuit", "austin", "--car", str(car), "--target", "win"]
+    monkeypatch.setattr("sys.argv", [*command, "-N", "25"])
+    main.main()
+    screen = capsys.readouterr().out
+    saved = files.load_answer(f"explain_austin_car{car}_win_race_N25_seed0")
+    assert 0 < saved["reached"] < 10 and len(saved["races"]) == min(5, saved["reached"])
+    assert "too few races to tell" in screen and f"Race {saved['races'][0]['scenario']}," in screen
+    assert saved["warnings"]["left_out"] == [87] and "same race" in saved["warnings"]["parameters"]
+
+
+@pytest.mark.parametrize("pace", ["race", "before"])
+def test_the_commands_use_the_pace_that_was_asked_for(pace, tmp_path, monkeypatch, capsys):
+    """With the real data, the race told is the one that was counted, with the cars of that pace."""
+    if "2026_austin" not in files.stored_races() or not files.has_history():
+        pytest.skip("no stored data: run `python main.py data`")
+    monkeypatch.setattr(files, "ANSWERS_DIR", tmp_path / "results" / "questions")
+    main, options = load_main(), ["--circuit", "austin", "--car", "1", "--pace", pace]
+    race, left_out = main.load_question("austin", pace)
+    used, written = (
+        config["lap_time"]["base"]["cars"][1]["value"]
+        for config in (race.config, files.load_config("2026_austin"))
+    )
+    assert (used == written) == (pace == "race")
+    assert left_out == ([87] if pace == "race" else [])
+    command = ["main.py", "explain", *options, "--target", "podium", "-N", "200"]
+    monkeypatch.setattr("sys.argv", command)
+    main.main()
+    one = files.load_answer(f"explain_austin_car1_podium_{pace}_N200_seed0")["races"][0]
+    number = one["scenario"]
+    monkeypatch.setattr("sys.argv", ["main.py", "story", *options, "--scenario", str(number)])
+    main.main()
+    told = files.load_answer(f"story_austin_car1_race{number}_{pace}_seed0")
+    assert told["race"] == one["race"] and told["pace"] == pace and told["all"] is False
+    assert len(told["race"]["grid"]) == (21 if pace == "race" else 22)
+    assert "M2" in told["warnings"]["known_limits"]
+
+
 def test_the_targets():
     assert [explain.target_position(t) for t in ("win", "podium", "points", "6", 1)] == [
         1,
@@ -284,7 +356,6 @@ def test_the_commands_save_what_they_show(tmp_path, monkeypatch, capsys):
     car = next(iter(race.config["lap_time"]["base"]["cars"]))
     monkeypatch.setattr(main, "load_question", lambda circuit, pace: (race, []))
     monkeypatch.setattr(files, "ANSWERS_DIR", tmp_path / "results" / "questions")
-    monkeypatch.setattr(files, "DATA_DIR", tmp_path / "data")
     options = ["--circuit", "austin", "--car", str(car), "--seed", "4"]
     monkeypatch.setattr(
         "sys.argv", ["main.py", "explain", *options, "--target", "win", "-N", "300"]
