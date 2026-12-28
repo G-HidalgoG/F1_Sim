@@ -1,79 +1,113 @@
-# Agent Workflow Template
+# F1 race simulator and pitwall
 
-A lightweight template for working with coding agents (Claude Code, Cursor, Codex, etc.) without the project going off the rails. Keeps your own notes separate from what the agent actually builds from.
+It simulates a Formula 1 race lap by lap, from any moment to the end. It is used in two ways:
+
+- **Full races:** thousands of simulated races from the real grid, with the probability of each final position.
+- **Pitwall:** it follows a past race of 2026 with one car and, on each lap, recommends to continue or to pit for soft, medium, or hard tyres. It only uses what was known at that moment of the race.
+
+> This is an unofficial project. It is not related to Formula 1 companies, the FIA, or any team. F1, FORMULA 1, and related marks are trade marks of Formula One Licensing B.V.
+
+## Example
+
+Hungary 2026 with car 1, a few laps and columns of what `python main.py pitwall --race hungaroring --car 1` prints:
 
 ```text
-AGENTS.md               # Entry point: tells any agent which file to follow
-Rules.md                # Base constraints for the agent
-01_Discovery.md         # Initial setup: scope and drafting SPEC.md
-02_Change.md            # Bugs, features, and spec changes after approval
-check.sh                # Verification script (filled in during Discovery)
-.gitignore              # Default ignores (.env, .obsidian/)
-templates/
-  SPEC.md               # Contract template
-  RUNLOG.md             # Current state and block log template
-agents/
-  builder.md            # Builds one block from SPEC.md at a time
-  auditor.md            # Read-only review against SPEC.md and Rules.md
-  subagent.md           # When and how to run work in parallel
+lap  pos  tyre       if it pits   RECOMMENDED  advantage        easy traffic  agree  team did
+15   2    medium 14  7 (30, 44)   continue     +0.20 ± 0.07     continue      yes    continue
+16   2    medium 15  5 (6, 30)    continue     -0.14 ± 0.07 ~   continue      yes    continue
+17   2    medium 16  5 (6, 3)     pit soft     +0.36 ± 0.08     continue      NO     continue
+18   1    medium 17  4 (81, 3)    pit soft     +0.15 ± 0.06     continue      NO     pit hard
+19   5    hard 1     11 (27, 5)   continue     +2.65 ± 0.07     continue      yes    continue
+...
+48   1    hard 8     6 (16, 63)   continue     +1.25 ± 0.07     continue      yes    continue
+49   1    hard 9     5 (16, 3)    pit soft     +0.05 ± 0.08 ~   continue      NO     continue
+50   1    hard 10    6 (16, 63)   continue     +1.41 ± 0.08     continue      yes    continue
+...
+Laps with a recommended stop: 17 to 18 (pit soft), 49 (pit soft)
+Laps with a stop with easy traffic: none
+Real stops of the team: 18 (pit hard), 40 (pit hard), 57 (pit soft)
+Both models of traffic agree on 66 of 69 laps; they disagree on stopping on 3, and only on the tyre on 0
 ```
 
-## How to use it
+On lap 18, it recommends to pit for softs, and the team pitted for hards. `advantage` is in points, over the second option, with the error of the simulation. `NO` marks the laps where the recommendation changes if following and overtaking are easier: that stop is only worth it if cars get stuck as much as the simulator believes. `~` marks an advantage too small to count.
 
-1. **Create the project.** Click **Use this template** (or clone this repo) as your project root. If you have notes (e.g. Obsidian), put them in a `planning/` or `docs/` folder at the root.
-2. **Plan it.** Describe what you want to build, and mention your notes folder if you have one. The agent asks a few questions, then drafts `SPEC.md`, `check.sh`, and `.gitignore` for your approval.
-3. **Repeat for each block:** build it, review it in a **new session**, fix any blockers, and approve it. Approving marks the block `done` and commits it.
-4. **Change it later.** Report bugs or ask for features in plain language. If the spec has to change, you approve that first.
+## Install and run
 
-### What to say
+It needs Python 3.12 or later and an internet connection for the data, but no GPU. It was only tested with Python 3.12 on Linux.
 
-| When you want to | Say something like |
-| --- | --- |
-| Start a project | `I want to build X. Start with Discovery.` |
-| Build a block | `Implement Block 2.` |
-| Review it (new session) | `Review Block 2.` |
-| Fix what the review found | `Fix the Block 2 blockers:` and paste the findings |
-| Approve and close it | `Block 2 passed review. I approve it and the proposed SPEC.md text.` |
-| Build in parallel | `Implement Block 3 and split its subtasks across parallel subagents.` |
-| Fix a bug or add a feature | `There is a bug: ...` or `I want to add ...` |
-| Resume another day | `Where did we leave off?` |
+```bash
+git clone https://github.com/G-HidalgoG/F1_Sim
+cd F1_Sim
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e .
+```
 
-If the agent does not pick up the workflow, name the file: `Follow agents/builder.md and implement Block 2.`
+**1. Data.** The races are not in the repository. Download the twelve that it uses and the results of the seasons since 2023, one after another, because both sources limit the requests. It takes about 10 minutes, only once:
 
-### Your part
+```bash
+for circuit in austin baku catalunya hungaroring las_vegas madring miami shanghai silverstone spa spielberg suzuka; do
+  python main.py data --circuit $circuit
+done
+python main.py data --seasons
+```
 
-The agent stops and waits for you when:
-- **The spec needs approval:** check the scope, the file list, and each block's `Done when`.
-- **A block is `in review`:** read the audit result and any text proposed for `SPEC.md`. Approve only what you agree with.
-- **Something does not fit:** an assumption in `SPEC.md` turns out to be wrong, or the same error persists after two fixes. Decide how to proceed before it continues.
+**2. The rest.** The parameters are already in `configs/`, so `calibrate` is only needed to fit them again.
 
-## Compatibility
+```bash
+python main.py calibrate --circuit hungaroring         # fits the circuit and writes its file in configs/
+python main.py race --circuit hungaroring              # 10,000 full races from the real grid
+python main.py compare --circuit hungaroring --races 8 # decision engines against the base policy
+python main.py pitwall --race hungaroring --car 1      # follows the real race with car 1
+```
 
-`AGENTS.md` is the shared entry point, so rules load without naming them in each prompt:
-- **Codex, Cursor, and most coding agents:** read it automatically.
-- **Claude Code:** reads it automatically from v2.1.277 if there is no `CLAUDE.md`. Otherwise, add a `CLAUDE.md` containing `@AGENTS.md`.
-- **Gemini CLI:** set `{ "context": { "fileName": "AGENTS.md" } }` in `.gemini/settings.json`.
-- **Anything else:** start the session with `Read AGENTS.md`.
+Eight races take about 3 minutes and are only a trial: they are too few to compare engines. Without `--races`, `compare` plays 160 and takes about an hour. `python main.py <command> --help` shows the other options, and `./check.sh` runs the tests; those that need the data are skipped without it.
 
-## When to use more agents
+## Circuits
 
-`Builder` and `Auditor` are the base because building and reviewing benefit from separate contexts. Beyond that there is no fixed number: extra agents must earn their cost.
-- **Worth it:** 2+ substantial, independent tasks with disjoint files and fixed interfaces, or a large investigation that reduces to a short summary.
-- **Not worth it:** small or sequential work, role-playing (architect, PM, critic), or agents debating each other. Each handoff loses detail and spends tokens.
+Hungary (`hungaroring`), Spielberg (`spielberg`), Austin (`austin`), and Catalunya (`catalunya`), all with their race of 2026. The other eight races are only used to measure what the calibrated ones cannot tell, such as the effect of a safety car.
 
-Subagents get a closed brief, return a short result, and never talk to each other; the main agent integrates and runs `check.sh` once. All agents work from the same files (`SPEC.md`, `Rules.md`, git diffs) rather than passing state through chat. See `agents/subagent.md`.
+## How it works
 
-## Scaling context (`SPEC.md` + optional `specs/`)
+The time of each lap is a sum: pace of the car, fuel, tyre, traffic, and noise. Overtakes, pit stops, safety cars, and retirements are drawn at random, with parameters fitted on real races, and each one is stored with its error. The base policy (M0) is the best plan for a car alone on the track. On each lap, the main engine (M2) simulates every possible action up to 4,000 times against the rivals, with the same random numbers for all of them, and only leaves the base plan if the gain is larger than the noise. The details are in [`SPEC.md`](SPEC.md) and [`specs/`](specs).
 
-This template scales with context density rather than tool complexity:
-- **Small projects / rapid iteration:** Keep everything in a single root `SPEC.md` plus a basic `check.sh`.
-- **Large projects** (`SPEC.md` over ~200 lines or 3+ independent areas)**:** Turn `SPEC.md` into a short index (core goal, high-level architecture, global constraints) linking to modular files inside `specs/` (e.g., `[Auth](./specs/auth.md)`).
+## What is reliable and what is not
 
-Agents load only `SPEC.md` and the files listed in the block's `Context`. Because everything is plain Markdown with relative links, the `specs/` folder can also be opened and maintained directly as an Obsidian vault without duplicating documentation.
+**Reliable, within what was tested:**
 
-## Memory (`RUNLOG.md`)
+- **It does not look ahead.** Deleting everything after the decision does not change the recommendation, in the four circuits ([pitwall](reports/pitwall.md)).
+- **Tyre wear helps to predict** the lap times of stints left out of the fit. In Hungary, the mean error falls from 0.753 to 0.437 s ([car](reports/car.md)).
+- **Safety cars and retirements happen as often as in reality**, also in races left out of the fit ([race](reports/race.md)).
 
-- **Current State** (top, rewritten each block): block status, decisions not yet in `SPEC.md`, open risks. Blocks stay `in review` until you approve them; approved decisions move to `SPEC.md`, so this section stays short. A new session can continue from here.
-- **Log** (below, append-only): what each block touched and assumed. Old entries move to `RUNLOG_ARCHIVE.md`, which agents search but never load whole.
+**Not reliable:**
 
-Why not SQL? Markdown works with any agent, is searchable with `grep`, and shows up in git diffs. A database adds tooling and can drift from the code. If a project ever has thousands of records to query, build an index from the Markdown and keep the Markdown as the source of truth.
+- **The advantage of M2 depends on the traffic model.** In simulated races of Hungary and Spielberg it gains 0.65 points per race over the base policy (95% interval: 0.34 to 0.95). If following and overtaking are easier than the model says, it gains nothing: -0.01 (-0.20 to 0.19). And the model exaggerates: in Hungary, 29.0% of the simulated gaps are under 1 s, against 16.6% of the real ones. In Austin, M2 is not shown to gain. In Catalunya it gains 0.48 points (0.15 to 0.81), but that was not tested with easier traffic ([engines](reports/engines.md)).
+- **It does not predict the result better than simple references (test M3).** In four races, its error is 0.33 ± 0.35 places lower than saying that everyone finishes where they started, and 0.09 ± 0.14 higher than the historical frequencies. Neither difference is larger than the noise ([validation](reports/validation.md)).
+- **It is too sure of the total time of a stint (test C2).** The 90% intervals hold 79% of the real stints in Hungary, 80% in Spielberg, and 79% in Austin. Only Catalunya passes ([car](reports/car.md)).
+- **It does not know which compound is better.** In Hungary and Spielberg, no difference between compounds is larger than 1.6 errors, so trust the lap of a recommended stop more than its tyre ([car](reports/car.md)).
+- **Catalunya is the least reliable circuit.** The final positions are inside their interval 70 to 73% of the times, when the simulator says 87 to 88% ([pitwall](reports/pitwall.md)).
+- **It is not a clean test.** The parameters of each circuit come from the same race that is followed, because there is only one per circuit.
+
+Rain, red flags, sprints, penalties, and lapped cars as traffic are not simulated.
+
+## How it was built
+
+With coding agents, following [Agent Workflow Template](https://github.com/G-HidalgoG/Agent-Workflow-Template): a written spec, one block at a time, tests with their margins, a review of most blocks in a separate session, and a person who approves each one. The decisions and what each block assumed are in [`RUNLOG.md`](RUNLOG.md). Three cases where the process caught something:
+
+- **The review found two errors in the race core that the tests had missed.** For example, a car far behind a safety car could have a negative lap time. Both were corrected, with new tests ([race](reports/race.md), and the log of Block 5 in [`RUNLOG.md`](RUNLOG.md)).
+- **A test failed because of a repair.** Car 23 spent 13 minutes in the pits in Catalunya, and it counted as a slow pit stop. The test of the pit stop times (C4) failed. Stops longer than a normal lap are now left out, a rule approved after seeing the failure, and it passes ([car](reports/car.md)).
+- **A good idea was rejected.** Correcting the pace of the cars with their place on the grid looked right in the races studied. It was tested once on three races kept apart, with two conditions set before. It met only one, so it was not adopted ([validation](reports/validation.md)).
+
+## Related work
+
+Alexander Heilmeier and co-authors published [race-simulation](https://github.com/TUMFTM/race-simulation), a lap-by-lap simulator in Python with strategy decisions by neural networks, and [time-discrete-race-simulator](https://github.com/heilmeiera/time-discrete-race-simulator), a proof of concept in Rust that advances in time steps instead of laps. The random part of the first one is described in A. Heilmeier, M. Graf, J. Betz, and M. Lienkamp, [*Application of Monte Carlo Methods to Consider Probabilistic Effects in a Race Simulation for Circuit Motorsport*](https://doi.org/10.3390/app10124229), Applied Sciences 10(12), 4229, 2020.
+
+- **What this project takes from the paper:** the lap time as a sum of effects, the order computed from the accumulated time, the log-logistic distribution for the pit stops, and the use of many simulated races. No code or parameters are copied. Its lap times under a VSC and a safety car, 1.4 and 1.6 times a normal lap, are only a comparison: here they are measured, 1.35 and 1.47 ([race](reports/race.md)).
+- **How it differs:** the parameters are fitted on races of 2026, instead of 2014 to 2019, and carry their errors into the simulations. Passing is drawn with a probability, instead of decided by a time threshold. Safety cars are drawn lap by lap, instead of before the race. And the decisions come from simulating each action from the current state of the race, not from a trained network.
+
+## Data and licenses
+
+- **Code and its documentation:** [MIT](LICENSE).
+- **`configs/` and `reports/`:** [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), with its text in each folder. They are computed from the data below.
+- **Data:** [OpenF1](https://openf1.org) and [Jolpica F1](https://github.com/jolpica/jolpica-f1), both under CC BY-NC-SA 4.0. They are not in the repository. **Using the data for commercial purposes needs permission from its sources**, also when it is done with the code of this project.
+- **Skill** in `.claude/skills/optimize-for-gpu/`: by K-Dense, adapted, under its own [MIT license](.claude/skills/optimize-for-gpu/LICENSE.md).
