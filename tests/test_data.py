@@ -12,6 +12,8 @@ RACES = files.stored_races()
 # formula1.com, planetf1.com, and espn.com about each decision, not from the differences.
 DECIDED_LATER = {
     ("2026_baku", 5): 10,
+    ("2026_catalunya", 12): 5,
+    ("2026_catalunya", 43): 10,
     ("2026_las_vegas", 6): 10,
     ("2026_miami", 3): 5,
     ("2026_miami", 16): 20,

@@ -103,7 +103,7 @@ Done on 2026-12-24, before correcting the rate of retirements, except where it s
 - **Penalties** are not simulated. In the study, one car went from 9th to 15th because of one.
 - **Strategy.** The cars start on their real tyres and follow the policy of the rivals, not their real strategies. That policy still makes too many cars stop on the same lap (P4 in `reports/race.md`). It does not run tyres older than any in the clean laps.
 - **Difference in seconds.** A lap of Spa is much longer than one of Spielberg, so the same difference in seconds does not mean the same. It was not corrected.
-- **Only two circuits are calibrated**, Hungary and Spielberg, so there are only two races to validate.
+- **These figures are of two races**, Hungary and Spielberg, the only ones calibrated then. With Austin and Catalunya, see the end.
 - **The real position is the official one**, with the penalties, which the simulator does not have.
 - **The share of cars too close together** (`reports/race.md`) was not studied again here.
 
@@ -128,3 +128,17 @@ All are assumptions, set before seeing the result.
 | 2 errors | To say that a reference is beaten | The margin used in the rest of the project |
 | 10 clean laps | For a race to count for the pace of a car | The minimum already used for the noise |
 | 1 race | Shared out among the positions | Avoids probabilities of 0 without moving the rest |
+
+## With Austin and Catalunya
+
+Run on 2026-12-24 with the same command, 10,000 races and seed 0, and Catalunya again on 2026-12-28, without the repair of car 23 in the delay. With two more stored races, the pace of the cars comes from eleven others, and the first lap from eleven too, so the figures of Hungary and Spielberg move a little. **The conclusion is the same: neither reference is beaten.**
+
+| Simulator minus the reference | Where they started | Historical frequencies |
+|---|---|---|
+| Hungary | -0.20 ± 0.72 | +0.24 ± 0.27 |
+| Spielberg | 0.00 ± 0.74 | +0.09 ± 0.26 |
+| Austin | -0.44 ± 0.61 | -0.11 ± 0.30 |
+| Catalunya | -0.70 ± 0.70 | +0.15 ± 0.26 |
+| **All four** | **-0.33 ± 0.35** | **+0.09 ± 0.14** |
+
+In Austin and Catalunya, the real position is inside the simulated 90% interval in 21 of 22 cars.

@@ -15,7 +15,7 @@ The data source is an interchangeable part: the tables of a past race or a live 
 
 ## When the decision is taken
 
-A stop on lap $t$ starts at the pit entry, before the line that ends lap $t-1$. The decision for lap $t$ is taken at the end of the second sector of lap $t-1$, the last timing point before the pit entry. Deciding with the time at the line would show the engine the stop of its own car, which has already lost 2.7 s there on average in Hungary and 4.5 s in Spielberg. A track status that changes later is not seen until the next lap. Live, Block 12 decides whether to ask again when it changes.
+A stop on lap $t$ starts at the pit entry, before the line that ends lap $t-1$. The decision for lap $t$ is taken at the end of the second sector of lap $t-1$, the last timing point before the pit entry. Deciding with the time at the line would show the engine the stop of its own car, which has already lost 2.7 s there on average in Hungary and 4.5 s in Spielberg. A track status that changes later is not seen until the next lap. Live, Block 12 decides whether to ask again when it changes. In Austin the stop loses only 0.7 s before the line, so rivals are more often still inside the pits when deciding, and until they leave they are placed as if they had not stopped.
 
 ## From data to state
 
@@ -29,7 +29,7 @@ A stop on lap $t$ starts at the pit entry, before the line that ends lap $t-1$. 
 
 ## Parameters during the race
 
-- **Circuit:** from its file in `configs/`, which may come from the same race, because there is only one. The pace of the fastest car, to which the differences of the others are added, and the noise of the laps come from that race too. The rates of neutralizations and retirements come from whole seasons, with races run later. The screen and the report say so.
+- **Circuit:** from its file in `configs/`, which may come from the same race, because there is only one. The pace of the fastest car, to which the differences of the others are added, and the noise of the laps come from that race too. The rates of neutralizations and retirements come from whole seasons, with races run later. The screen and the report say so. In a circuit with few stops under a VSC, that loss comes from other races, some run later, and the screen says which.
 - **Pace of each car before the start:** its mean difference to the fastest car in the stored races run before this one, with the error of predicting one more, as in M3 (`specs/monte_carlo.md`). M3 also uses the later ones; here they would be data from the future.
 - **During the race:** the pace is corrected on each lap with the clean laps of all the cars seen until then, always starting from the pace before the start. Both are weighed by their errors, with the noise of the laps of a car fading as in the calibration. Fuel, compounds, and wear are not corrected, because they come from the same laps and would count them twice. Their errors do count, and stay tied to those of the pace.
 - The remaining uncertainty is passed to the engine by varying the parameters between scenarios.
@@ -63,7 +63,7 @@ We cannot know what would have happened with another decision, so agreeing or no
 
 ## Tests
 
-- **W1.** On lap $t$, no data from after the decision is used. This is checked by deleting the rest of the file.
+- **W1.** On lap $t$, no data from after the decision is used. This is checked by deleting the rest of the file. A lap that was already over keeps all its data, also when the source lost some of its sectors.
 - **W2.** The order in the state matches the published one on each lap once the cars have crossed the line. When deciding, it is an estimate, and how often the position of our car is right is reported.
 - **W3.** The 95th percentile of the time per decision, with both questions, does not exceed the limit in `SPEC.md`.
 - **W4.** Repeating a saved decision gives the same result.

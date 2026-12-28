@@ -17,7 +17,9 @@ from pitwall.io import files, jolpica_source, openf1_source
 YEAR = 2026
 # Name of each circuit in OpenF1 and in Jolpica.
 CIRCUITS = {
+    "austin": ("Austin", "americas"),
     "baku": ("Baku", "baku"),
+    "catalunya": ("Catalunya", "catalunya"),
     "hungaroring": ("Hungaroring", "hungaroring"),
     "las_vegas": ("Las Vegas", "vegas"),
     "madring": ("Madring", "madring"),
@@ -32,13 +34,27 @@ CIRCUITS = {
 SEASONS = (2023, 2024, 2025, 2026)  # the first one is the first of OpenF1
 
 # What a neutralization does is measured in the dry races of 2026 that had a safety car and no red
-# flag, and in the calibrated ones, which had virtual safety cars.
-SAFETY_CAR_RACES = ("baku", "las_vegas", "miami", "shanghai", "silverstone", "spa", "suzuka")
+# flag, and in the first two calibrated ones, which had virtual safety cars.
+REFERENCE_RACES = ("baku", "las_vegas", "miami", "shanghai", "silverstone", "spa", "suzuka")
+REFERENCE_RACES += ("hungaroring", "spielberg")
+
+# Dry races of 2026 without a red flag and with enough stops under a VSC to tell what one costs there,
+# for the circuits that have too few of their own (`calibration.MIN_VSC_STOPS`).
+VSC_RACES = ("hungaroring", "madring", "silverstone", "spa", "spielberg")
 
 RACES = 160  # that each engine plays in a comparison, set with a trial (reports/engines.md)
 
 # Madring is out: the pattern of its hard tyres is not explained.
-CALIBRATED = ("hungaroring", "spielberg")
+CALIBRATED = ("hungaroring", "spielberg", "austin", "catalunya")
+
+# Known limits accepted by the user, said on screen. The figures are those of `reports/`.
+KNOWN_LIMITS = {
+    "austin": """In Austin, M2 is not shown to beat the base policy: 0.17 points per race in 160 simulated races, with
+a 95% interval from -0.11 to 0.46, which includes zero.""",
+    "catalunya": """Catalunya is less reliable than the other circuits. The simulated cars stop too often, 2.69 times
+against 2.18 in the real race, and the simulator is too sure of the final positions: they come true
+70 to 73% of the times when it says 87 to 88%.""",
+}
 
 
 def main():
@@ -167,21 +183,23 @@ def run_seasons(refresh):
         print(found["table"].round(3).to_string())
 
 
-def load_reference():
+def load_reference(circuits):
     """Lap table and raw tables of the races that tell what a neutralization does."""
-    races = [f"{YEAR}_{circuit}" for circuit in (*SAFETY_CAR_RACES, *CALIBRATED)]
+    races = [f"{YEAR}_{circuit}" for circuit in circuits]
     return {race: (files.load_lap_table(race), files.load_raw(race)) for race in races}
 
 
 def run_calibrate(circuit):
     race = f"{YEAR}_{circuit}"
     raw, table = files.load_raw(race), files.load_lap_table(race)
+    effect = calibration.safety_car_effect(load_reference(REFERENCE_RACES))
+    effect["vsc_loss"] = calibration.loss_ratios(load_reference(VSC_RACES), calibration.VSC)
     parameters, fit, stops, vsc = calibration.calibrate(
         race,
         CIRCUITS[circuit][0],
         table,
         raw,
-        calibration.safety_car_effect(load_reference()),
+        effect,
         calibration.season_laps(files.load_history()),
     )
     files.save_config(race, parameters)
@@ -191,8 +209,27 @@ def run_calibrate(circuit):
     print("\nTotal time of a stint against another compound:", compounds.round(2).to_string(), sep="\n")
     print("\nStops with a green track:", stops[stops["green"]].round(2).to_string(), sep="\n")
     print("\nStops under a VSC:", vsc.round(2).to_string(), sep="\n")
+    print("\nVSC loss over the green one, per race:", effect["vsc_loss"].round(3).to_string(), sep="\n")
+    print("Loss of a stop:", parameters["pit_stop"]["typical_loss"])
     print("\nDelay:", parameters["pit_stop"]["delay"])
     print(f"Noise kept per lap: {fit.persistence:.3f} +- {fit.persistence_error:.3f}")
+    warn_easy_traffic(parameters)
+    warn_known_limits(circuit)
+
+
+def warn_known_limits(circuit):
+    """Says on screen what is known to be less reliable in a circuit."""
+    if circuit in KNOWN_LIMITS:
+        print(f"\nWARNING: {KNOWN_LIMITS[circuit]}\n")
+
+
+def warn_easy_traffic(config):
+    """Says on screen when the data of a circuit show no loss behind another car."""
+    loss = config["traffic"]["loss"]
+    if loss["value"] <= 0:
+        print(f"\nWARNING: the traffic loss of this circuit is {loss['value']:.2f} ± {loss['error']:.2f} s, zero or")
+        print("negative: its data show no cost of following another car, and the simulator uses 0 or little")
+        print("more. The advantage of M2 comes from the traffic, so here it will add little.\n")
 
 
 def load_grid(circuit):
@@ -235,6 +272,8 @@ def load_tyres(circuit):
 
 def run_race(circuit, seed, n, scenario):
     race, left_out = load_race(circuit)
+    warn_easy_traffic(race.config)
+    warn_known_limits(circuit)
     cars = list(race.config["lap_time"]["base"]["cars"])
     print(f"{YEAR}_{circuit}: {race.laps} laps, {len(cars)} cars, seed {seed}")
     if left_out:
@@ -276,6 +315,8 @@ def run_compare(args, parser):
     if args.checks and args.reality != "calibrated":
         parser.error("--checks does not play races, so it cannot be used with another --reality")
     race, _ = load_race(args.circuit)
+    warn_easy_traffic(race.config)
+    warn_known_limits(args.circuit)
     print(f"{YEAR}_{args.circuit}: {race.laps} laps, seed {args.seed}, reality: {args.reality}")
     if args.car is not None:
         cars = list(race.places.index)
@@ -375,6 +416,8 @@ def run_pitwall(args, parser):
     if args.car not in cars:
         parser.error(f"--car must be one of {cars}")
     show_origins(race, args, config, earlier)
+    warn_easy_traffic(config)
+    warn_known_limits(args.race)
     follow_race(race, raw, config, cars.index(args.car), args)
 
 
@@ -399,6 +442,8 @@ def show_origins(race, args, config, earlier):
     print("the level of the pace) come from this same race, because there is only one. How often there")
     print("are neutralizations and retirements comes from whole seasons, with later races. So this is not")
     print("a clean test.")
+    if others := config["pit_stop"]["typical_loss"]["vsc"].get("from_races"):
+        print(f"The pit loss under a VSC comes from other races, some run later: {', '.join(others)}.")
     print(f"Pace of each car before the start: from {len(earlier)} earlier races ({', '.join(earlier)}).")
     print("During the race, it is corrected with the clean laps already seen.")
     print(f"Pace of car {args.car} before the start: {pace['value']:.2f} ± {pace['error']:.2f} s\n")

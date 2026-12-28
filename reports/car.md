@@ -49,9 +49,9 @@ No difference is larger than 1.6 errors: the data do not say which compound is b
 ## Pit stop
 
 - **Green loss:** lap that enters the pits plus lap that leaves them, minus their expected times. Only stops with a green track and more than 2.5 s to the car ahead before, during, and after, because traffic is a different parameter. With all the green stops it is 22.51 ± 0.29 s in Hungary (31) and 22.30 ± 0.21 s in Spielberg (33).
-- **VSC loss:** the same, against the cars that did not stop and were within 8 s on the track (assumption). Only stops made entirely under the VSC. It depends on how much of the VSC was left, so the error of the mean hides a real spread of 8 to 15 s.
+- **VSC loss:** with 5 stops or more; with fewer, see Austin and Catalunya, below. The same, against the cars that did not stop and were within 8 s on the track (assumption). Only stops made entirely under the VSC. It depends on how much of the VSC was left, so the error of the mean hides a real spread of 8 to 15 s.
 - **Safety car:** not calibrated, there was none.
-- **Delay:** from the time in the pit lane of all the stops, except those with a penalty served (car 55 lap 43 in Hungary, car 14 lap 49 in Spielberg).
+- **Delay:** from the time in the pit lane of all the stops, except those with a penalty served (car 55 lap 43 in Hungary, car 14 lap 49 in Spielberg) and the repairs, longer in the pit lane than a normal green lap (none in these two races).
 
 | Log-logistic | Hungary (44 stops) | Spielberg (40 stops) |
 |---|---|---|
@@ -138,6 +138,7 @@ They do not come from the data, unless the reason says so. None was tuned to mak
 
 | Number | Use | Reason |
 |---|---|---|
+| 5 stops | Below this, the VSC loss of a circuit is its green loss times the ratio of other races | An assumption set by the user. Hungary and Spielberg have exactly 5 and keep their own values |
 | 10 clean laps | Below this, a car takes the noise deviation of all the cars | With fewer laps, its own deviation is hardly known. Set before running C2. It matters a lot for car 44 in Hungary, with 12 clean laps: 0.215 s of its own, against 0.520 s with a minimum of 13 |
 | 0.95 | Highest noise persistence that is searched | Only a limit of the search: the values found are near 0.55 |
 | 0.05 s | Half width of each time in the pit lane when fitting the delay | Some times of the source are rounded to 0.1 s |
@@ -167,3 +168,57 @@ They do not come from the data, unless the reason says so. None was tuned to mak
 | 10, 20, and 30 laps | Lengths in the comparison between compounds | Asked for by the user |
 
 The coefficients of `normal_quantile` in `pitwall/car.py` are not chosen: they are those of the published algorithm (AS 241, Wichura, 1988).
+
+## Austin and Catalunya
+
+Calibrated on 2026-12-24 with the same method and two changes approved by the user: the pit loss under a VSC and, on 2026-12-28 and after seeing the results, leaving out the repairs. No number was adjusted.
+
+**A circuit is accepted if** C1 passes, no parameter is missing or stuck at a limit, and `race`, `compare`, and `pitwall` run in full. Both are accepted.
+
+| | Austin | Catalunya |
+|---|---|---|
+| Clean laps: soft, medium, hard | 153, 77, 258 | 29, 103, 341 |
+| Cars that cannot race (no clean laps) | 87 | 18 |
+| **C1**, gain over no degradation (s) | **0.187 ± 0.055: passes** (3.4 errors) | **0.454 ± 0.047: passes** (9.7 errors) |
+| **C2**, stints inside the 90% interval | **33 of 42 (78.6%): fails** (minimum 80.7%) | **passes** (52 stints) |
+| C4, quantiles of the delay | passes | passes, without the repair of car 23, below |
+| Fuel (s/lap) | 0.0574 ± 0.0085 | 0.0550 ± 0.0023 |
+| New medium against soft (s) | 0.07 ± 0.20 | 0.07 ± 0.30 |
+| New hard against soft (s) | -0.03 ± 0.20 | 0.63 ± 0.25 |
+| Wear, soft (s/lap) | 0.064 ± 0.013 | 0.161 ± 0.025 |
+| Wear, medium (s/lap) | 0.067 ± 0.011 | 0.162 ± 0.013 |
+| Wear, hard (s/lap) | 0.052 ± 0.014 | 0.105 ± 0.007 |
+| Oldest soft, medium, and hard (laps) | 27, 24, 40 | 14, 25, 30 |
+| Noise kept per lap | 0.42 ± 0.12 | 0.50 ± 0.06 |
+| Pit loss, green (s) | 21.79 ± 0.31 (11 stops) | 24.55 ± 0.45 (10 stops) |
+| Pit loss, VSC (s), from the ratio | 10.6 ± 1.1 | 12.0 ± 1.3 |
+| Pit loss, safety car (s) | 12.4 ± 0.9 | 13.9 ± 1.0 |
+| Delay, median and spread | 0.92 ± 0.21, 0.51 ± 0.15 | 1.23 ± 0.28, 0.39 ± 0.10 |
+
+C2 in Austin is accepted as a known limit, as in Hungary and Spielberg, and its test expects the failure.
+
+### Pit loss under a VSC, from other races
+
+With fewer than 5 usable stops under a VSC, a circuit takes the mean ratio of other races times its own green loss, with the errors of both. It is the method of the safety car: per race, the median loss under the VSC over that of the green stops, with 3 stops of each kind or more, and each race counts the same.
+
+| Race | Ratio | Stops under a VSC |
+|---|---|---|
+| Hungary | 0.536 | 5 |
+| Madring | 0.386 | 9 |
+| Silverstone | 0.608 | 3 |
+| Spa | 0.347 | 4 |
+| Spielberg | 0.560 | 5 |
+| **Mean** | **0.488 ± 0.051** | 26 |
+
+All the dry races of 2026 without a red flag were looked at. Baku, Las Vegas, Miami, Shanghai, and Suzuka had no VSC. Austin has 1 usable stop, and Catalunya, Singapore, and Yas Marina 2, fewer than 3. Lusail has none. In Melbourne the source places most stints one lap early, so its pace cannot be fitted. These four last races were downloaded only to look at them and are not stored in `data/`, because that would change the pace of the cars in `race --validate` and `pitwall`.
+
+**Both circuits lost more than the ratio says in their own few stops:** 14.9 s in Austin (1 stop) against 10.6, and 19.4 and 17.7 s in Catalunya against 12.0. They are too few to tell, but if they are right, the simulator makes a stop under a VSC too cheap there. Counting also the races with 1 or 2 stops, nine in all, the ratio would be 0.54.
+
+### Strange parameters
+
+- **Repair in Catalunya:** car 23 was 13 minutes (777.7 s) in the pits and went on. A stop longer in the pit lane than a normal green lap of the circuit is a repair, not a pit stop, so it is left out of the pit loss and the delay, in every circuit. It is the only one in the twelve stored races: the next longest stop is 47.1 s, about half a lap. When it counted, the spread of the delay was 0.57 and C4 failed. The files of the other three circuits do not change by a single byte.
+- **Traffic loss in Catalunya:** 0.10 ± 0.20 s, positive but not told apart from zero. Even so, M2 gains there (`reports/engines.md`).
+- **Hard tyres in Austin:** their wear is almost the same thing as the fuel for the data (correlation 0.90), so neither is well known alone.
+- **Noise of car 14 in Austin:** 1.22 s. The others are between 0.24 and 0.56 s.
+- **Softs in Catalunya:** 29 clean laps, none older than 14 laps. The softs and mediums wear twice as fast as in the other circuits.
+- **Base pace with few laps:** cars 18, 43, and 63 in Austin (5, 8, and 7) and 27, 77, and 87 in Catalunya (1, 5, and 3). They take the noise of all the cars.

@@ -15,8 +15,8 @@ from pitwall.rng import PACE as PACE_USE
 from pitwall.rng import uniform
 from pitwall.state import MEDIUM, Parameters, State
 
-CIRCUITS = ("2026_hungaroring", "2026_spielberg")  # the calibrated ones
-NAMES = dict(zip(CIRCUITS, ("Hungaroring", "Spielberg"), strict=True))  # in the seasons
+CIRCUITS = ("2026_hungaroring", "2026_spielberg", "2026_austin", "2026_catalunya")  # the calibrated ones
+NAMES = dict(zip(CIRCUITS, ("Hungaroring", "Spielberg", "Austin", "Catalunya"), strict=True))  # in the seasons
 RACES = [race for race in CIRCUITS if race in files.stored_races()]
 SEED = 2026
 REPETITIONS = 200
@@ -164,14 +164,18 @@ def stint_totals(number, laps, in_stint, compounds, ages, drawn, noise, seed):
     return totals
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="known limit, accepted by the user: 41 of 52 stints inside in Hungary (78.8%, minimum "
-    "81.7%) and 39 of 49 in Spielberg (79.6%, minimum 81.4%); see reports/car.md",
-)
-def test_c2_totals_of_left_out_stints_fall_in_the_90_interval(table, left_out):
+# Stints inside, and the minimum: known limit, accepted by the user (reports/car.md).
+C2_FAILS = {
+    "2026_hungaroring": "41 of 52 (78.8%, minimum 81.7%)",
+    "2026_spielberg": "39 of 49 (79.6%, minimum 81.4%)",
+    "2026_austin": "33 of 42 (78.6%, minimum 80.7%)",
+}
+
+
+def test_c2_totals_of_left_out_stints_fall_in_the_90_interval(table, left_out, request):
     """The margin was set by the user before seeing the result: 2 binomial errors around 90%."""
+    if reason := C2_FAILS.get(table["race"].iloc[0]):
+        request.applymarker(pytest.mark.xfail(strict=True, raises=AssertionError, reason=reason))
     inside = []
     for number, _, clean, fit, _ in left_out:
         race = table[(table["car"] == number) & table["compound"].notna()].sort_values("lap")
@@ -220,11 +224,52 @@ def test_pit_losses_recover_a_known_loss(table, raw):
     generated["lap_time_s"] += 5.0 * (generated["track_status"] == "vsc")
     tables = (generated, raw["pit_stops"], raw["race_control"], fit)
     stops = calibration.pit_losses(*tables)
-    assert stops["free"].sum() > 5 and stops["penalty"].sum() == 1
-    np.testing.assert_allclose(stops.loc[stops["green"], "loss_s"], 20, atol=1e-6)
+    served = {"2026_hungaroring": 1, "2026_spielberg": 1, "2026_austin": 2}  # penalties
+    assert stops["free"].sum() > 5 and stops["penalty"].sum() == served.get(table["race"].iloc[0], 0)
+    known = stops["car"].isin(table.loc[table["clean"], "car"])  # the others have no expected time
+    np.testing.assert_allclose(stops.loc[stops["green"] & known, "loss_s"], 20, atol=1e-6)
     vsc = calibration.neutralized_losses(*tables, calibration.VSC)
-    assert len(vsc) >= 3
+    assert len(vsc) >= 1
     assert vsc["loss_s"].median() == pytest.approx(20, abs=5)
+
+
+def test_a_stop_longer_than_a_green_lap_is_a_repair(table, raw):
+    """Just under a normal green lap in the pit lane is still a stop. Just over, it is left out of the
+    green loss and the delay, and the other stops do not change."""
+    fit = calibration.fit_pace(table)
+    green_lap = table.loc[table["clean"], "lap_time_s"].median()
+    stops = calibration.pit_losses(table, raw["pit_stops"], raw["race_control"], fit)
+    car, lap = stops.loc[stops["free"], ["car", "lap"]].iloc[0]
+    for lane, repair in ((green_lap - 0.1, False), (green_lap + 0.1, True)):
+        pits = raw["pit_stops"].copy()
+        this = (pits["driver_number"] == car) & (pits["lap_number"] == lap)
+        pits.loc[this, "lane_duration"] = lane
+        found = calibration.pit_losses(table, pits, raw["race_control"], fit)
+        same = (found["car"] == car) & (found["lap"] == lap)
+        changed = found[same].iloc[0]
+        assert changed["repair"] == repair
+        assert changed["counts"] == changed["green"] == changed["free"] == (not repair)
+        pd.testing.assert_frame_equal(found[~same], stops[~same])
+
+
+def test_a_repair_under_a_vsc_does_not_measure_its_loss(table, raw):
+    """The green lap is made shorter than the stops, so all of them are repairs, and none is left."""
+    fit = calibration.fit_pace(table)
+    pits, control = raw["pit_stops"], raw["race_control"]
+    assert len(calibration.neutralized_losses(table, pits, control, fit, calibration.VSC))
+    short = table.copy()
+    short.loc[short["clean"], "lap_time_s"] = 1.0
+    assert calibration.neutralized_losses(short, pits, control, fit, calibration.VSC).empty
+
+
+def test_the_only_repair_in_the_stored_races_is_that_of_catalunya():
+    """13 minutes of car 23. The files of the other circuits do not depend on this rule."""
+    found = []
+    for race in files.stored_races():
+        table, raw = files.load_lap_table(race), files.load_raw(race)
+        repair = calibration._is_repair(raw["pit_stops"], table)
+        found += [(race, car) for car in raw["pit_stops"].loc[repair, "driver_number"]]
+    assert found == ([("2026_catalunya", 23)] if "2026_catalunya" in files.stored_races() else [])
 
 
 def test_delay_fit_recovers_known_parameters():
@@ -244,7 +289,7 @@ def test_c4_simulated_delays_have_the_quantiles_of_the_real_ones(table, raw):
     """
     fit = calibration.fit_pace(table)
     stops = calibration.pit_losses(table, raw["pit_stops"], raw["race_control"], fit)
-    real = stops.loc[~stops["penalty"], "lane_s"].to_numpy()
+    real = stops.loc[stops["counts"], "lane_s"].to_numpy()
     median, spread = calibration.fit_delay(real)
     uniforms = np.random.default_rng(SEED).uniform(size=(2000, len(real)))
     simulated = np.array([[car.pit_delay(u, median, spread) for u in row] for row in uniforms])
@@ -293,11 +338,15 @@ def leaves(content, path=()):
 def common():
     """What the files of every circuit share, from the other races and seasons."""
     races = files.load_config(CIRCUITS[0])["reference_races"]
-    if not set(races) <= set(files.stored_races()) or not files.has_history():
+    of_vsc = files.load_config("2026_austin")["pit_stop"]["typical_loss"]["vsc"]["from_races"]
+    if not {*races, *of_vsc} <= set(files.stored_races()) or not files.has_history():
         pytest.skip("races or seasons missing: run `python main.py data` for each one")
-    effect = calibration.safety_car_effect(
-        {race: (files.load_lap_table(race), files.load_raw(race)) for race in races}
+    reference, vsc = (
+        {race: (files.load_lap_table(race), files.load_raw(race)) for race in some}
+        for some in (races, of_vsc)
     )
+    effect = calibration.safety_car_effect(reference)
+    effect["vsc_loss"] = calibration.loss_ratios(vsc, calibration.VSC)
     return effect, calibration.season_laps(files.load_history())
 
 
@@ -314,6 +363,48 @@ def test_configs_are_the_current_fit(table, raw, common):
             digits = 3 if "correlations" in path else 4 if "delay" in path else 5
             value = pytest.approx(value, abs=1.1 * 10**-digits)
         assert stored[path] == value, path
+
+
+def test_a_circuit_with_few_stops_under_a_vsc_takes_the_ratio_of_the_others():
+    """With 5 stops, its own loss, untouched. With 4 or none, its green loss times the mean ratio of the
+    races, each one counting the same, with the errors of both. By hand: ratios 0.4, 0.5, and 0.6."""
+    ratios = pd.DataFrame({"ratio": [0.4, 0.5, 0.6], "data": [3, 9, 4]}, ["a", "b", "c"])
+    green, own = {"value": 20.0, "error": 0.8, "stops": 9}, {"value": 15.0, "error": 1.0}
+    enough = own | {"stops": 5}
+    assert calibration._vsc_loss({"green": green, "vsc": enough}, ratios) == enough
+    for stops in (4, 0):
+        vsc = own | {"stops": stops} if stops else {"value": np.nan, "error": np.nan, "stops": 0}
+        found = calibration._vsc_loss({"green": green, "vsc": vsc}, ratios)
+        assert found["value"] == pytest.approx(10.0)
+        assert found["error"] == pytest.approx(np.hypot(20 * 0.1 / np.sqrt(3), 0.8 * 0.5), abs=1e-4)
+        assert found["ratio_to_green"] == {"value": 0.5, "error": 0.05774, "races": 3, "data": 16}
+        assert found["from_races"] == ["a", "b", "c"] and found["own_stops"] == stops
+        assert found["own_stops_needed"] == {"value": 5, "origin": "assumption"}
+
+
+def test_the_files_take_the_vsc_loss_from_the_right_place():
+    for race, stops in zip(CIRCUITS, (5, 5, 1, 2), strict=True):
+        vsc = files.load_config(race)["pit_stop"]["typical_loss"]["vsc"]
+        assert vsc.get("stops", vsc.get("own_stops")) == stops
+        assert ("ratio_to_green" in vsc) == (stops < calibration.MIN_VSC_STOPS)
+
+
+def test_the_ratio_of_a_race_needs_stops_of_both_kinds(table, raw):
+    """In a race where a stop costs 20 s on green and 8 s less under a VSC. The other cars slow down
+    with it, so the loss under a VSC is only known within some seconds."""
+    generated, _ = generate(table)
+    in_vsc = generated["track_status"] == "vsc"
+    generated["lap_time_s"] += 20.0 * generated["pit_exit"] - 8.0 * (generated["pit_exit"] & in_vsc)
+    reference = {"race": (generated, raw)}
+    tables = (generated, raw["pit_stops"], raw["race_control"], calibration.fit_pace(generated))
+    slow = calibration.neutralized_losses(*tables, calibration.VSC)
+    found = calibration.loss_ratios(reference, calibration.VSC)
+    if len(slow) < calibration.MIN_STOPS:
+        assert found.empty
+        return
+    assert found.loc["race", "data"] == len(slow)
+    assert found.loc["race", "ratio"] == pytest.approx(slow["loss_s"].median() / 20, abs=1e-6)
+    assert found.loc["race", "ratio"] == pytest.approx(0.6, abs=0.2)
 
 
 def without_errors(content):

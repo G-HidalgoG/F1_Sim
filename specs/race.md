@@ -48,7 +48,7 @@ Overtake Mode enters through the data: it is only available within 1 s, so test 
 - **Safety car**: slower lap time, and gaps close progressively down to a short distance. No overtaking.
 - When the track goes back to green, the gaps are whatever is left.
 
-The lap times and the closing of the gaps come from dry 2026 races without a red flag. The pit loss under the safety car is the green loss of the circuit times a ratio measured in those races. Safety cars, and how long each neutralization lasts, use 2023 to 2026. How often a VSC starts uses only 2026, which had about three times as many.
+The lap times and the closing of the gaps come from dry 2026 races without a red flag. The pit loss under the safety car is the green loss of the circuit times a ratio measured in those races, and so is that under a VSC in a circuit with fewer than 5 stops of its own (`specs/data.md`). New circuits are not added to the races that measure what a neutralization does, so that the files of the others do not change. Safety cars, and how long each neutralization lasts, use 2023 to 2026. How often a VSC starts uses only 2026, which had about three times as many.
 
 ### Rate per circuit
 
@@ -90,7 +90,7 @@ Probability per car and lap. It is calibrated with the number of times the code 
 - **R3.** Without noise, with equal cars and no pit stops, the order does not change.
 - **R4.** Under VSC the gaps are kept. Under the safety car they shrink.
 - **R5.** Undercut: with two equal cars running close together, pitting before the one ahead increases the probability of passing it if the tyres are worn, and much less if they are fresh. No rule codes this.
-- **R6.** The four frequencies per race (overtakes, neutralizations, retirements, and pit stops) are compared with real races not used in the fit. Until there is another race of the circuit, overtakes are compared with the race of the fit and with laps left out of it. Stops are repeated in Block 8.
+- **R6.** The four frequencies per race (overtakes, neutralizations, retirements, and pit stops) are compared with real races not used in the fit. Until there is another race of the circuit, overtakes are compared with the race of the fit and with laps left out of it. Stops are repeated in Block 8. Known limit, accepted: in Catalunya the simulated cars stop 2.69 times and the real ones 2.18, outside the margin of 0.5.
 - **R7.** Two cars on track are never less than $s$ apart.
 - **R8.** With histories generated with a known spread between circuits, the fit recovers it on average, within a margin taken from the number of histories. With no spread, the average weight stays close to 0. A circuit without history gets 1, and the common level does not move.
 - **R9.** The left-out seasons are never used in their own fit, and `configs/` has multipliers only for what passed the check. Raising the safety car multiplier in a full race gives more safety cars.

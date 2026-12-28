@@ -28,7 +28,7 @@ from pitwall.state import (
 )
 
 SEED = 23
-CIRCUITS = ("2026_hungaroring", "2026_spielberg")
+CIRCUITS = ("2026_hungaroring", "2026_spielberg", "2026_austin", "2026_catalunya")
 SECONDS = 1e-6  # allowed difference in `H`: rounding is near 1e-11 s after 70 laps
 
 

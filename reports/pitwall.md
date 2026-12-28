@@ -118,3 +118,23 @@ They come true at least as often as it says, except at the end in Hungary. The l
 | Normal laps for the usual sectors | 3 | Follows the wear and the fuel, and one odd lap does not matter |
 | Scenarios to predict the positions | 2,000 | Error of about 1 point in each probability |
 | Mark of a small advantage over the second option (`~`) | 0.1 points or 2 errors | The smallest advantage that M2 follows, and the usual two errors. M2 compares with the base plan instead, and asks for 2.29 errors |
+
+## Austin and Catalunya
+
+Followed on 2026-12-24 with the cars that started in places 1, 6, 11, and 16, as in the other circuits: 12, 63, 27, and 55 in Austin and 63, 6, 41, and 55 in Catalunya. The eight reach the last lap of their race. They ran at the same time, with a limit of 60 s per lap so that the clock did not act. Catalunya was followed again on 2026-12-28, without the repair of car 23 in the delay.
+
+| | Austin | Catalunya |
+|---|---|---|
+| Decisions | 219 | 256 |
+| Both models of traffic agree | 217 | 243 |
+| M2 asked for more scenarios than it may use | 66 | 54 |
+| Final positions inside their interval, and what the simulator said | 90 to 91%, 88% | **70 to 73%, 87 to 88%** |
+| Earlier races for the pace of the cars | 10 | 3 |
+
+- **Catalunya is less reliable: the simulator is too sure of the final positions**, and its cars stop too often (`reports/race.md`). `calibrate`, `race`, `compare`, and `pitwall` say so on screen. The four runs measure almost the same thing, because they predict the same race. The cause was not studied.
+- **Austin: a rival in the pits may look up to 20 s ahead of where it will be.** Its pit lane is almost all after the line: a stop loses 0.7 s before it on average, against 2.7 s in Hungary, 4.5 s in Spielberg, and 3.6 s in Catalunya. So at the moment of the decision a rival is more often still inside, with its old tyres and without its loss, as `specs/pitwall.md` says.
+- **Catalunya: car 23 counts as out for some laps.** It was 13 minutes in the garage, more than the 90 s of silence, and came back.
+- **Lap 2 in Austin:** the position of car 41 is estimated 4 places back, with five cars within 2.3 s. The usual sectors are not known yet.
+- **W1 passes in both.** The step of the test that deletes the later data now keeps the laps that were already over, also when the source lost two of their sectors.
+- **The pit loss under a VSC comes from other races**, and for Catalunya all of them were run later. The command says it.
+- **Hungary and Spielberg, followed again** with the two new races stored, because Catalunya was run before both and now counts for the pace of the cars: 3 of the 552 recommendations change, all in Spielberg (car 10 on lap 36, and car 43 on laps 11 and 12), from stopping to continuing. The figures above are those of before.

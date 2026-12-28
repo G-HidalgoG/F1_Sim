@@ -14,7 +14,7 @@ from pitwall.io import files
 from pitwall.state import ACTION_COMPOUND, CONTINUE, GREEN, HARD, MEDIUM, SAFETY_CAR, SOFT, VSC
 
 SEED = 11
-CIRCUITS = {"2026_hungaroring": 70, "2026_spielberg": 71}
+CIRCUITS = {"2026_hungaroring": 70, "2026_spielberg": 71, "2026_austin": 56, "2026_catalunya": 66}
 
 
 def alone(compound=MEDIUM, age=0, status=GREEN, n=1):

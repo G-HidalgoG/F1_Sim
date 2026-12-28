@@ -40,7 +40,7 @@ Track status comes from race control messages. `date_start` is used only to plac
 | Noise per lap | Residuals of the fit: a deviation per car, and the fraction that lasts to the next lap, per race. Cars with fewer than 10 clean laps take the deviation of all of them |
 | Traffic | Laps with a small gap, compared with clean pace |
 | Overtaking | Pairs of nearby cars, with gap and pace difference |
-| Pit loss | Lap times of the pit laps minus their expected times, in stops without traffic. Under a VSC, against the cars within 8 s on track that did not stop. The delay, from the time in the pit lane. Not the stationary time, which is often missing. Stops where a penalty is served are excluded |
+| Pit loss | Lap times of the pit laps minus their expected times, in stops without traffic. Under a VSC, against the cars within 8 s on track that did not stop; with fewer than 5 usable stops, from other races (below). The delay, from the time in the pit lane. Not the stationary time, which is often missing. Stops where a penalty is served are excluded, and so are repairs (below) |
 | Neutralizations and retirements | 2023 to 2026, dry races without a red flag. How often a VSC starts and a car retires, only 2026. The circuits are compared with 2023 to 2026, also for the VSC |
 
 The single-car fit has two steps, with all the cars together. The first gives compounds and wear, with one effect per lap common to all the cars. With those fixed, the second gives the base pace of each car and the straight fuel line. Fuel and degradation cannot be separated within a single stint, because both advance with the lap. They are separated by comparing cars with different tyre ages on the same lap. The errors are grouped by stint, because its laps are not independent. The exception is the cars with clean laps in a single stint: their residuals say nothing about the error of their base pace, so the part of their laps in the errors comes from the noise model, with the deviation of the car and the persistence of the race.
@@ -48,6 +48,10 @@ The single-car fit has two steps, with all the cars together. The first gives co
 Negative slopes and other awkward results are not discarded. If they appear, investigate why.
 
 Each parameter is stored with its value, its error, its number of data points, and its origin.
+
+**Repairs.** A stop whose time in the pit lane is longer than a normal green lap of the circuit, the median of its clean laps, is a repair and not a pit stop. It is left out of the pit loss, also under a VSC or a safety car, and of the delay, in every circuit. In the stored races there is one: car 23 in Catalunya, 13 minutes.
+
+**Pit loss under a VSC with few stops.** If the race of the circuit has fewer than 5 usable stops under a VSC, its loss is its green loss times a ratio, with the errors of both. The ratio is the mean over the dry 2026 races without a red flag that have usable stops, and its error comes from how much they differ. In each race it is the median loss under the VSC over that of the green stops, as for the safety car: a race needs 3 stops of each kind, and each one counts the same. The 5 is an assumption, and the file of the circuit says so, with its own number of stops and the races of the ratio. Hungary and Spielberg have 5 and keep their own values. Result (2026-12-24): 0.488 ± 0.051, from 26 stops in Hungary, Madring, Silverstone, Spa, and Spielberg. It is used in Austin (1 stop of its own) and Catalunya (2).
 
 Madring 2026 is not calibrated: the pattern of its hard tyres is not explained.
 

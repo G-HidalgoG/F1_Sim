@@ -340,3 +340,23 @@ None was tuned to make a test pass.
 | 50 tables | Policy of the rivals | From `specs/policies.md`: an assumption |
 | 200 races, 2 errors | P4 | Set in `specs/policies.md` before seeing the result |
 | 0.5 stops | R6, stops | With more, the usual number of stops would be another one |
+
+## Austin and Catalunya
+
+Calibrated on 2026-12-24; the pace and the pit loss are in `reports/car.md`. What a safety car does, and how often things happen, are the same as in the other circuits, from the same nine races and the same seasons. Austin and Catalunya are not added to those nine, so that the files of Hungary and Spielberg do not change.
+
+| | Austin | Catalunya |
+|---|---|---|
+| Traffic, just behind (s per lap) | 0.40 ± 0.14 | **0.10 ± 0.20** |
+| Margin with probability 1/2 of passing (s) | 0.71 ± 0.07 | 0.84 ± 0.08 |
+| Spread of that margin (s) | 0.11 ± 0.04 | 0.13 ± 0.07 |
+| Separation (s) | 0.51 | 0.77 |
+| Passes, pairs | 30, 576 | 25, 538 |
+| Overtakes, real | 38 | 36 |
+| Overtakes, simulated (95% interval) | 37 (19 to 66) | 35 (13 to 63) |
+| Stops per car, real | 1.45 | 2.18 |
+| Stops per car, simulated | 1.16 | **2.69** |
+
+- **No traffic loss is zero or negative.** That of Catalunya is only half an error above zero. When a circuit has it at zero or below, `calibrate`, `race`, `compare`, and `pitwall` say on screen that M2 will add little there.
+- **R6 fails in Catalunya, by the stops:** 0.51 more per car than in the real race, with a margin of 0.5. The overtakes pass, and so does all of R6 in Austin. It is accepted as a known limit: the margin did not change, nothing was adjusted, and the test expects this failure. With the final positions that do not come true as often as the simulator says (`reports/pitwall.md`), it makes Catalunya less reliable, and the commands say so on screen. Leaving out the repair of car 23 did not change it. The cause was not studied.
+- **First stops on the same lap (P4):** the real share is 2.0% in Austin and 12.1% in Catalunya, and the simulated one with 50 tables 22.9% and 28.9%, with both real ones inside the central 95%.

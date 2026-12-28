@@ -135,3 +135,20 @@ Sixteen deliberate errors, each in a scratch copy, make the tests fail.
 | Time limit | 5 s | High enough not to act, so that the result can be repeated |
 | Laps where the engine takes the car | 2, 19, 36, 53 | Start and quarters of the race |
 | Tables of the engine | 50 and that of the mean | As many as the rivals have |
+
+## Austin and Catalunya
+
+Run on 2026-12-24, only in the calibrated reality, with 160 races per circuit, seed 0, and the same limit of 4,000 scenarios. The races ran in parts of 8, several at the same time, with the functions of the command and a time limit of 60 s so that the clock did not act. The first 8 races of each circuit, run with the command, gave the same differences. Catalunya was run again on 2026-12-28, in the same way, because leaving out the repair of car 23 changed its delay (`reports/car.md`). The figures here are the new ones, and the interval of both circuits together is worked out from those of each one.
+
+| Circuit | Engine | Races | Difference with M0 | Interval | Better | Worse |
+|---|---|---|---|---|---|---|
+| Austin | M1 | 160 | 0.19 | -0.08 to 0.46 | 18 | 17 |
+| Austin | M2 | 160 | 0.17 | -0.11 to 0.46 | 14 | 10 |
+| Catalunya | M1 | 160 | 0.43 | 0.05 to 0.81 | 39 | 22 |
+| Catalunya | M2 | 160 | **0.48** | **0.15 to 0.81** | 33 | 10 |
+| Both | M2 | 320 | 0.33 | 0.11 to 0.54 | 47 | 20 |
+
+- **In Austin M2 is not shown to beat the base policy.** The interval includes zero, and `calibrate`, `race`, `compare`, and `pitwall` say so on screen.
+- **In Catalunya it gains, although its traffic loss is almost zero** (0.10 ± 0.20 s). That loss is only one part of the traffic model: cars are also held behind the ones they cannot pass. Which part gives the gain was not measured.
+- **M2 minus M1:** -0.02 in Austin (-0.19 to 0.16) and 0.05 in Catalunya (-0.18 to 0.28): it is not shown to be better than M1 in either. Before leaving out the repair, it was in Catalunya (0.24, from 0.03 to 0.44), so that difference is not solid.
+- The two other realities, easy traffic and wider errors, were not run for these circuits, so it is not known if the gain of Catalunya depends on the traffic model, as in Hungary and Spielberg.

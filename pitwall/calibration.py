@@ -21,6 +21,7 @@ BLOCKED_GAP_S = 1.0  # assumption: a car this close at the end of a lap may have
 PAIR_GAP_S = 8.0  # assumption: pairs of cars further apart say nothing about traffic
 UNUSUAL_S = 3.0  # assumption: a lap this far from the expected one had some other problem
 MIN_STOPS = 3  # assumption: a race with fewer stops of a kind does not give its typical loss
+MIN_VSC_STOPS = 5  # assumption: with fewer, the VSC loss of a circuit comes from the other races
 STATUS_AGES = 5  # ages 0 to 4 in the table of track changes; the last holds for the older ones
 
 GREEN, YELLOW, VSC, SAFETY_CAR = "green", "yellow", "vsc", "safety_car"
@@ -288,11 +289,14 @@ def pit_losses(
 
     The loss is the time of the lap that enters the pits and the one that leaves them, minus their
     expected times. `free` marks the stops with a green track and no car close ahead, which are the
-    ones that measure the loss: traffic is a different parameter.
+    ones that measure the loss: traffic is a different parameter. `counts` is false for the stops
+    that serve a penalty and for the repairs, which say nothing about a normal stop.
     """
     stops = pit_stops.rename(columns={"driver_number": "car", "lap_number": "lap"})
     stops = stops[["car", "lap", "lane_duration"]].rename(columns={"lane_duration": "lane_s"})
     stops["penalty"] = _serves_penalty(pit_stops, race_control)
+    stops["repair"] = _is_repair(pit_stops, table)
+    stops["counts"] = ~stops["penalty"] & ~stops["repair"]
     laps = table.sort_values(["car", "lap"])
     laps["excess_s"] = laps["lap_time_s"] - expected_times(laps, fit.parameters["value"])
     far = laps["valid_for_gaps"] & ~(laps["gap_ahead_s"] <= CLEAN_GAP_S)
@@ -303,7 +307,7 @@ def pit_losses(
     laps["green"] = laps["usable"] & after["usable"].eq(True)
     laps["free"] = laps["green"] & laps["far"] & after["far"].eq(True)
     stops = stops.merge(laps[["car", "lap", "loss_s", "green", "free"]], on=["car", "lap"])
-    stops[["green", "free"]] = stops[["green", "free"]].mul(~stops["penalty"], axis=0)
+    stops[["green", "free"]] = stops[["green", "free"]].mul(stops["counts"], axis=0)
     return stops
 
 
@@ -333,8 +337,9 @@ def neutralized_losses(
     during = pd.Series(False, pit_stops.index)
     for interval in neutralized.itertuples():
         during |= (entered >= interval.start) & (left <= interval.end)
+    counts = ~_serves_penalty(pit_stops, race_control) & ~_is_repair(pit_stops, table)
     rows = []
-    for stop in pit_stops[during & ~_serves_penalty(pit_stops, race_control)].itertuples():
+    for stop in pit_stops[during & counts].itertuples():
         mine = laps[(laps["car"] == stop.driver_number) & (laps["lap"] == stop.lap_number)]
         if mine.empty:  # it retired in the pits
             continue
@@ -434,22 +439,24 @@ def _serves_penalty(pit_stops, race_control):
     return served
 
 
+def _is_repair(pit_stops, table):
+    """Longer in the pit lane than a normal green lap of the circuit: a repair, not a pit stop."""
+    return pit_stops["lane_duration"] > _green_lap(table)
+
+
+def _green_lap(table):
+    return table.loc[table["clean"], "lap_time_s"].median()
+
+
 def safety_car_effect(reference: dict) -> dict:
     """What a neutralization does to the pace, the gaps, and the loss of a stop, relative to the green
     laps of the same race. `reference` holds the lap table and the raw tables of each race.
 
     `loss` is, per race, the median loss under the safety car over that of the green stops.
     """
-    losses, laps, gaps, slowed = {}, {}, [], []
+    laps, gaps, slowed = {}, [], []
     for race, (table, raw) in reference.items():
-        clean = table.loc[table["clean"], "compound"]
-        fit = fit_pace(table, compounds=[c for c in COMPOUNDS if (clean == c).any()])
-        sources = (table, raw["pit_stops"], raw["race_control"], fit)
-        stops, slow = pit_losses(*sources), neutralized_losses(*sources, SAFETY_CAR)
-        green = stops.loc[stops["green"], "loss_s"]
-        if min(len(green), len(slow)) >= MIN_STOPS:
-            losses[race] = (slow["loss_s"].median() / green.median(), len(slow))
-        whole, slowdowns = _neutralized_laps(table, raw, fit)
+        whole, slowdowns = _neutralized_laps(table, raw, _fit_present(table))
         slowed += slowdowns
         if len(whole):
             laps[race] = (whole["ratio"].median(), len(whole))
@@ -457,11 +464,31 @@ def safety_car_effect(reference: dict) -> dict:
     columns = ["ratio", "data"]
     return {
         "races": list(reference),
-        "loss": pd.DataFrame.from_dict(losses, "index", columns=columns),
+        "loss": loss_ratios(reference, SAFETY_CAR),
         "lap": pd.DataFrame.from_dict(laps, "index", columns=columns),
         "gaps": pd.concat(gaps).dropna(subset=["gap_before", "gap_after"]),
         "vsc": pd.DataFrame(slowed, columns=["duration_s", "excess_s"]).dropna(),
     }
+
+
+def loss_ratios(reference: dict, status: str) -> pd.DataFrame:
+    """Per race, the median loss of the stops under a VSC, or a safety car, over that of the green
+    ones, `ratio`, and how many of the first there are, `data`. A race with fewer than MIN_STOPS of
+    either kind is left out. `reference` holds the lap table and the raw tables of each race."""
+    ratios = {}
+    for race, (table, raw) in reference.items():
+        sources = (table, raw["pit_stops"], raw["race_control"], _fit_present(table))
+        stops, slow = pit_losses(*sources), neutralized_losses(*sources, status)
+        green = stops.loc[stops["green"], "loss_s"]
+        if min(len(green), len(slow)) >= MIN_STOPS:
+            ratios[race] = (slow["loss_s"].median() / green.median(), len(slow))
+    return pd.DataFrame.from_dict(ratios, "index", columns=["ratio", "data"])
+
+
+def _fit_present(table):
+    """The pace fit of a race with the compounds that have clean laps in it."""
+    clean = table.loc[table["clean"], "compound"]
+    return fit_pace(table, compounds=[c for c in COMPOUNDS if (clean == c).any()])
 
 
 def _neutralized_laps(table, raw, fit):
@@ -869,13 +896,14 @@ def calibrate(
     race: str, circuit: str, table: pd.DataFrame, raw: dict, effect: dict, seasons: pd.DataFrame
 ):
     """Content of the file of the circuit, with the fit and the stops it comes from: all of them,
-    and those under a VSC. `effect` is what a neutralization does, from `safety_car_effect`, and
-    `seasons` tells how often things happen, from `season_laps`: both are the same for all circuits.
+    and those under a VSC. `effect` is what a neutralization does, from `safety_car_effect`, with the
+    `loss_ratios` under a VSC in `vsc_loss`, and `seasons` tells how often things happen, from
+    `season_laps`: both are the same for all circuits.
     `circuit` is the name of the circuit in `seasons`."""
     fit = fit_pace(table)
     stops = pit_losses(table, raw["pit_stops"], raw["race_control"], fit)
     vsc = neutralized_losses(table, raw["pit_stops"], raw["race_control"], fit, VSC)
-    lane_s = stops.loc[~stops["penalty"], "lane_s"]
+    lane_s = stops.loc[stops["counts"], "lane_s"]
     delay = {"unit": "s, except `spread`, without unit", "origin": "data", "stops": len(lane_s)}
     value, error = fit_delay(lane_s), delay_errors(lane_s)
     for name in ("median", "spread"):
@@ -883,7 +911,8 @@ def calibrate(
     losses = {GREEN: stops.loc[stops["free"], "loss_s"], VSC: vsc["loss_s"]}
     config = circuit_parameters(race, table, fit, {"losses": losses, "delay": delay})
     loss = config["pit_stop"]["typical_loss"]
-    loss[SAFETY_CAR] = _safety_car_loss(loss[GREEN], effect["loss"])
+    loss[VSC] = _vsc_loss(loss, effect["vsc_loss"])
+    loss[SAFETY_CAR] = _loss_from_ratio(loss[GREEN], effect["loss"])
     config |= race_section(table, close_pairs(table, raw["results"], fit), effect, seasons)
     config["neutralizations"] |= multiplier_entries(circuit, circuit_rates(seasons))
     return config, fit, stops, vsc
@@ -897,7 +926,18 @@ def _mean_ratio(ratios):
     return result | {"races": len(values), "data": int(ratios["data"].sum())}
 
 
-def _safety_car_loss(green, ratios):
+def _vsc_loss(loss, ratios):
+    """The VSC loss of the circuit, `loss["vsc"]`, if it comes from enough stops. If not, its green loss
+    times the ratio of other races, as with the safety car."""
+    own = loss[VSC]["stops"]
+    if own >= MIN_VSC_STOPS:
+        return loss[VSC]
+    least = {"value": MIN_VSC_STOPS, "origin": "assumption"}
+    entry = _loss_from_ratio(loss[GREEN], ratios) | {"from_races": list(ratios.index)}
+    return entry | {"own_stops": own, "own_stops_needed": least}
+
+
+def _loss_from_ratio(green, ratios):
     """Green loss of the circuit times the ratio of other races, with the errors of both."""
     ratio = _mean_ratio(ratios)
     value = green["value"] * ratio["value"]
@@ -946,7 +986,7 @@ def race_section(table, pairs, effect: dict, seasons: pd.DataFrame) -> dict:
         },
         "neutralized_laps": {
             "green_lap": seconds
-            | {"value": _round(table.loc[table["clean"], "lap_time_s"].median())},
+            | {"value": _round(_green_lap(table))},
             "ratio": {"unit": "fraction of the green lap time", "origin": "data"}
             | {VSC: entry(*vsc, periods=len(effect["vsc"]))}
             | {SAFETY_CAR: _mean_ratio(effect["lap"])},

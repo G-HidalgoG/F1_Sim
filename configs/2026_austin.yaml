@@ -1,0 +1,179 @@
+# Written by `python main.py calibrate`. Origin is `data`, `paper`, or `assumption`.
+race: 2026_austin
+lap_time:
+  base:
+    unit: s
+    origin: data
+    cars:
+      1: {value: 101.40349, error: 0.24926, laps: 27, stints: 1}
+      3: {value: 101.37821, error: 0.29479, laps: 18, stints: 3}
+      5: {value: 102.73116, error: 0.26722, laps: 18, stints: 2}
+      6: {value: 101.78986, error: 0.35927, laps: 34, stints: 2}
+      10: {value: 102.63471, error: 0.25043, laps: 41, stints: 2}
+      11: {value: 104.08582, error: 0.23873, laps: 27, stints: 2}
+      12: {value: 101.20596, error: 0.25428, laps: 41, stints: 2}
+      14: {value: 103.00995, error: 0.29022, laps: 29, stints: 3}
+      16: {value: 100.98092, error: 0.33241, laps: 16, stints: 2}
+      18: {value: 103.0646, error: 0.52028, laps: 5, stints: 1}
+      23: {value: 103.53324, error: 0.24695, laps: 13, stints: 3}
+      27: {value: 102.537, error: 0.29265, laps: 19, stints: 2}
+      30: {value: 102.51411, error: 0.21422, laps: 39, stints: 2}
+      31: {value: 103.19809, error: 0.23616, laps: 27, stints: 2}
+      41: {value: 102.47705, error: 0.37564, laps: 20, stints: 3}
+      43: {value: 103.44577, error: 0.31094, laps: 8, stints: 1}
+      44: {value: 101.22203, error: 0.27221, laps: 28, stints: 3}
+      55: {value: 103.41341, error: 0.29163, laps: 26, stints: 3}
+      63: {value: 101.79778, error: 0.40061, laps: 7, stints: 2}
+      77: {value: 104.28762, error: 0.24483, laps: 19, stints: 2}
+      81: {value: 101.94931, error: 0.19753, laps: 26, stints: 2}
+  fuel: {unit: s/lap, origin: data, value: 0.05736, error: 0.00847, laps: 488, stints: 45}
+  compound_pace:
+    unit: s
+    origin: data
+    relative_to: SOFT
+    MEDIUM: {value: 0.07443, error: 0.20293, laps: 77, stints: 8}
+    HARD: {value: -0.02985, error: 0.20347, laps: 258, stints: 17}
+  wear:
+    unit: s/lap
+    origin: data
+    SOFT: {value: 0.06366, error: 0.01259, laps: 153, stints: 20}
+    MEDIUM: {value: 0.06716, error: 0.01106, laps: 77, stints: 8}
+    HARD: {value: 0.05191, error: 0.01385, laps: 258, stints: 17}
+  noise:
+    unit: s
+    origin: data
+    cars:
+      1: {value: 0.56155, error: 0.09127, laps: 27}
+      3: {value: 0.3074, error: 0.06119, laps: 18}
+      5: {value: 0.42553, error: 0.0847, laps: 18}
+      6: {value: 0.51847, error: 0.07509, laps: 34}
+      10: {value: 0.32755, error: 0.0432, laps: 41}
+      11: {value: 0.36848, error: 0.05989, laps: 27}
+      12: {value: 0.31723, error: 0.04184, laps: 41}
+      14: {value: 1.21673, error: 0.19081, laps: 29}
+      16: {value: 0.44537, error: 0.09403, laps: 16}
+      18: {value: 0.48763, error: 0.01864, laps: 488}
+      23: {value: 0.41105, error: 0.09628, laps: 13}
+      27: {value: 0.2968, error: 0.0575, laps: 19}
+      30: {value: 0.35546, error: 0.04807, laps: 39}
+      31: {value: 0.23666, error: 0.03846, laps: 27}
+      41: {value: 0.4928, error: 0.09306, laps: 20}
+      43: {value: 0.48763, error: 0.01864, laps: 488}
+      44: {value: 0.26938, error: 0.04299, laps: 28}
+      55: {value: 0.46309, error: 0.0767, laps: 26}
+      63: {value: 0.48763, error: 0.01864, laps: 488}
+      77: {value: 0.27828, error: 0.05392, laps: 19}
+      81: {value: 0.29924, error: 0.04956, laps: 26}
+  noise_persistence: {unit: fraction kept per lap, origin: data, value: 0.41922, error: 0.12372, pairs: 381}
+  oldest_tyre: {unit: laps, origin: data, SOFT: 27, MEDIUM: 24, HARD: 40}
+  correlations:
+    names: [base_1, base_3, base_5, base_6, base_10, base_11, base_12, base_14, base_16, base_18, base_23,
+      base_27, base_30, base_31, base_41, base_43, base_44, base_55, base_63, base_77, base_81, fuel,
+      pace_MEDIUM, pace_HARD, wear_SOFT, wear_MEDIUM, wear_HARD]
+    lower_triangle:
+    - [1.0]
+    - [0.544, 1.0]
+    - [0.703, 0.835, 1.0]
+    - [0.604, 0.64, 0.742, 1.0]
+    - [0.632, 0.746, 0.869, 0.681, 1.0]
+    - [0.717, 0.799, 0.957, 0.751, 0.849, 1.0]
+    - [0.544, 0.635, 0.689, 0.579, 0.625, 0.685, 1.0]
+    - [0.076, 0.256, 0.143, 0.187, 0.114, 0.147, 0.07, 1.0]
+    - [0.545, 0.823, 0.808, 0.62, 0.734, 0.777, 0.64, 0.228, 1.0]
+    - [0.391, 0.735, 0.687, 0.507, 0.611, 0.644, 0.477, 0.215, 0.697, 1.0]
+    - [0.624, 0.854, 0.919, 0.688, 0.827, 0.885, 0.663, 0.195, 0.834, 0.749, 1.0]
+    - [0.686, 0.821, 0.934, 0.738, 0.834, 0.919, 0.676, 0.147, 0.799, 0.69, 0.897, 1.0]
+    - [0.722, 0.847, 0.982, 0.769, 0.875, 0.963, 0.711, 0.157, 0.828, 0.698, 0.933, 0.949, 1.0]
+    - [0.693, 0.769, 0.915, 0.714, 0.818, 0.904, 0.665, 0.125, 0.75, 0.615, 0.852, 0.881, 0.926, 1.0]
+    - [0.418, 0.645, 0.606, 0.485, 0.551, 0.588, 0.532, 0.042, 0.648, 0.543, 0.638, 0.607, 0.63, 0.568,
+      1.0]
+    - [0.348, 0.069, 0.264, 0.281, 0.232, 0.303, 0.225, -0.062, 0.087, -0.071, 0.135, 0.24, 0.269, 0.295,
+      0.061, 1.0]
+    - [0.611, 0.901, 0.898, 0.692, 0.809, 0.864, 0.718, 0.216, 0.878, 0.748, 0.907, 0.88, 0.914, 0.833,
+      0.721, 0.123, 1.0]
+    - [0.606, 0.807, 0.868, 0.643, 0.789, 0.842, 0.639, 0.243, 0.787, 0.706, 0.87, 0.855, 0.888, 0.81,
+      0.607, 0.147, 0.858, 1.0]
+    - [0.378, 0.474, 0.511, 0.39, 0.465, 0.497, 0.425, 0.09, 0.472, 0.353, 0.49, 0.489, 0.519, 0.482,
+      0.395, 0.143, 0.523, 0.46, 1.0]
+    - [0.6, 0.831, 0.886, 0.671, 0.792, 0.855, 0.641, 0.227, 0.805, 0.73, 0.884, 0.868, 0.897, 0.821,
+      0.62, 0.129, 0.88, 0.832, 0.468, 1.0]
+    - [0.718, 0.579, 0.767, 0.717, 0.683, 0.8, 0.628, 0.093, 0.578, 0.376, 0.646, 0.758, 0.793, 0.774,
+      0.467, 0.471, 0.659, 0.644, 0.416, 0.636, 1.0]
+    - [0.305, 0.78, 0.635, 0.461, 0.574, 0.581, 0.45, 0.277, 0.739, 0.82, 0.768, 0.665, 0.658, 0.557,
+      0.587, -0.224, 0.776, 0.722, 0.332, 0.749, 0.252, 1.0]
+    - [-0.307, -0.337, -0.281, -0.297, -0.258, -0.302, -0.288, -0.257, -0.31, -0.054, -0.211, -0.26, -0.291,
+      -0.296, -0.173, -0.262, -0.361, -0.227, -0.276, -0.233, -0.444, 0.028, 1.0]
+    - [-0.594, -0.438, -0.696, -0.45, -0.654, -0.694, -0.52, 0.062, -0.472, -0.211, -0.583, -0.609, -0.696,
+      -0.671, -0.318, -0.434, -0.536, -0.524, -0.412, -0.516, -0.633, -0.041, 0.358, 1.0]
+    - [-0.61, -0.378, -0.701, -0.548, -0.593, -0.715, -0.456, 0.055, -0.362, -0.165, -0.484, -0.604, -0.668,
+      -0.676, -0.239, -0.524, -0.451, -0.46, -0.344, -0.47, -0.746, 0.069, 0.359, 0.798, 1.0]
+    - [-0.154, 0.083, -0.145, -0.085, -0.124, -0.142, -0.227, 0.394, 0.013, 0.09, -0.05, -0.102, -0.13,
+      -0.146, -0.216, -0.212, -0.021, -0.022, -0.047, -0.012, -0.161, 0.207, -0.496, 0.372, 0.368, 1.0]
+    - [0.239, 0.725, 0.605, 0.31, 0.57, 0.529, 0.409, 0.201, 0.703, 0.741, 0.746, 0.59, 0.615, 0.506,
+      0.529, -0.25, 0.733, 0.665, 0.344, 0.695, 0.106, 0.899, 0.044, -0.251, 0.044, 0.101, 1.0]
+pit_stop:
+  typical_loss:
+    unit: s
+    origin: data
+    green: {value: 21.78504, error: 0.3078, stops: 11}
+    vsc:
+      value: 10.6213
+      error: 1.12285
+      ratio_to_green: {value: 0.48755, error: 0.05108, races: 5, data: 26}
+      from_races: [2026_hungaroring, 2026_madring, 2026_silverstone, 2026_spa, 2026_spielberg]
+      own_stops: 1
+      own_stops_needed: {value: 5, origin: assumption}
+    safety_car:
+      value: 12.35016
+      error: 0.87781
+      ratio_to_green: {value: 0.56691, error: 0.03949, races: 4, data: 17}
+  delay:
+    unit: s, except `spread`, without unit
+    origin: data
+    stops: 30
+    median: {value: 0.9171, error: 0.207}
+    spread: {value: 0.5079, error: 0.1535}
+reference_races: [2026_baku, 2026_las_vegas, 2026_miami, 2026_shanghai, 2026_silverstone, 2026_spa, 2026_suzuka,
+  2026_hungaroring, 2026_spielberg]
+traffic:
+  loss: {unit: s, origin: data, value: 0.39662, error: 0.1405, pairs: 576}
+  reach: {unit: s, origin: assumption, value: 2.5}
+overtaking:
+  midpoint: {unit: s, origin: data, value: 0.71443, error: 0.06613, passes: 30}
+  spread: {unit: s, origin: data, value: 0.11074, error: 0.03862}
+  separation: {unit: s, origin: data, value: 0.514, laps: 31}
+  correlations:
+    names: [traffic loss, midpoint, logarithm of spread]
+    lower_triangle:
+    - [1.0]
+    - [-0.518, 1.0]
+    - [-0.335, 0.153, 1.0]
+neutralized_laps:
+  green_lap: {unit: s, origin: data, value: 101.232}
+  ratio:
+    unit: fraction of the green lap time
+    origin: data
+    vsc: {value: 1.34775, error: 0.00671, periods: 7}
+    safety_car: {value: 1.46966, error: 0.02442, races: 7, data: 385}
+  safety_car_gap: {unit: s, origin: data, value: 1.50676, error: 0.26545, gaps: 291}
+  safety_car_kept: {unit: fraction of the rest kept per lap, origin: data, value: 0.05104, error: 0.12768,
+    gaps: 291}
+neutralizations:
+  unit: probability per lap
+  origin: data
+  seasons: 2023 to 2026, dry races without a red flag
+  only_last_season: [green_to_vsc]
+  green_to_vsc: {value: 0.01641, error: 0.00435, chances: 853}
+  green_to_safety_car:
+    first_lap: {value: 0.0942, error: 0.02487, chances: 138}
+    later: {value: 0.00636, error: 0.00127, chances: 3929}
+  vsc_to_green:
+    after_1_lap: {value: 0.7, error: 0.08367, chances: 30}
+    later: {value: 1.0, error: 0.11111, chances: 8}
+  vsc_to_safety_car: {value: 0.02632, error: 0.02597, chances: 38}
+  safety_car_to_green:
+    after_1_laps: {value: 0.0, error: 0.025, chances: 39}
+    after_2_laps: {value: 0.28205, error: 0.07206, chances: 39}
+    after_3_laps: {value: 0.48148, error: 0.09616, chances: 27}
+    later: {value: 0.56522, error: 0.10337, chances: 23}
+retirement: {unit: probability per car and lap, origin: data, value: 0.00341, error: 0.00044, chances: 17867}

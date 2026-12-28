@@ -30,6 +30,6 @@ The time lost is $L(z)+\text{delay}$.
 ## Tests
 
 - **C1.** On stints left out of the fit, the mean absolute error is lower than that of a model without degradation by more than the noise: 2 errors of the difference, with the laps grouped by stint.
-- **C2.** On stints left out of the fit, the share whose total time falls within the simulated 90% interval is within 2 binomial errors of 90%, in each race. The cars that were not lapped are reported too, without the stops in traffic. Known limit, accepted: it fails in Hungary (41 of 52) and Spielberg (39 of 49), so the 90% intervals cover about 80%. It is revisited in Block 6 with real races.
+- **C2.** On stints left out of the fit, the share whose total time falls within the simulated 90% interval is within 2 binomial errors of 90%, in each race. The cars that were not lapped are reported too, without the stops in traffic. Known limit, accepted: it fails in Hungary (41 of 52), Spielberg (39 of 49), and Austin (33 of 42), so the 90% intervals cover about 80%; it passes in Catalunya. It is revisited in Block 6 with real races.
 - **C3.** When new, the soft is faster than the medium and the medium faster than the hard, unless the circuit's data says otherwise. Known limit of the data, accepted as inconclusive: in Hungary and Spielberg the order cannot be measured, because every difference is within 1.6 errors of zero.
 - **C4.** The simulated delays have the same quantiles as the real ones, within sampling error.

@@ -19,7 +19,7 @@ from pitwall.state import GREEN, HARD, MEDIUM, PIT_HARD, SAFETY_CAR, SOFT, VSC, 
 
 pytestmark = pytest.mark.filterwarnings("ignore:tyres older")
 SEED = 5
-CIRCUITS = ("2026_hungaroring", "2026_spielberg")
+CIRCUITS = ("2026_hungaroring", "2026_spielberg", "2026_austin", "2026_catalunya")
 START = {"deviation": 2.5, "gaps": np.arange(22) * 0.6, "leader": 1.04}
 
 
@@ -484,7 +484,7 @@ def test_negative_seeds_and_scenarios_are_an_error(option, monkeypatch, capsys):
     assert "cannot be negative" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("circuit, laps", [("hungaroring", 70), ("spielberg", 71)])
+@pytest.mark.parametrize("circuit, laps", [("hungaroring", 70), ("spielberg", 71), ("austin", 56), ("catalunya", 66)])
 def test_m3_the_race_that_is_predicted_does_not_give_the_pace(circuit, laps, monkeypatch, capsys):
     """Its lap table is never read, and its result is not in the frequencies. What the comparison says
     is in `reports/validation.md`: the simulator does not have to win for this to pass."""
@@ -525,3 +525,39 @@ def test_m3_the_race_that_is_predicted_does_not_give_the_pace(circuit, laps, mon
     gaps = seen["pace_in_races"][1]["gap_s"].loc[base.index]
     np.testing.assert_allclose(base - base.min(), gaps - gaps.min())
     assert gaps.nunique() > 15
+
+
+@pytest.mark.parametrize("loss, warned", [(-0.1, True), (0.0, True), (0.1, False)])
+def test_a_circuit_without_traffic_loss_is_told_on_screen(loss, warned, capsys):
+    load_main().warn_easy_traffic({"traffic": {"loss": {"value": loss, "error": 0.2}}})
+    assert ("M2" in capsys.readouterr().out) == warned
+
+
+@pytest.mark.parametrize("command", ["calibrate", "race", "compare", "pitwall"])
+@pytest.mark.parametrize("race", CIRCUITS)
+def test_the_known_limits_of_a_circuit_are_told_on_screen(command, race, monkeypatch, capsys):
+    """Only the work that comes after, or that writes a file, is replaced."""
+    if race not in files.stored_races() or not files.has_history():
+        pytest.skip("no stored data: run `python main.py data`")
+    main, circuit = load_main(), race.removeprefix("2026_")
+
+    def nothing(*_):
+        return pd.DataFrame()
+
+    monkeypatch.setattr(main, "show_comparison", nothing)
+    monkeypatch.setattr(main, "follow_race", nothing)
+    monkeypatch.setattr(monte_carlo, "one_race", nothing)
+    if command == "calibrate":
+        stops, fit = pd.DataFrame({"green": [True]}), calibration.fit_pace(files.load_lap_table(race))
+        found = files.load_config(race), fit, stops, stops
+        monkeypatch.setattr(calibration, "safety_car_effect", lambda _: {})
+        monkeypatch.setattr(calibration, "loss_ratios", nothing)
+        monkeypatch.setattr(calibration, "calibrate", lambda *_: found)
+        monkeypatch.setattr(files, "save_config", nothing)
+    options = {"race": ["--scenario", "0"], "pitwall": ["--car", "63"]}.get(command, [])
+    where = "--race" if command == "pitwall" else "--circuit"
+    monkeypatch.setattr("sys.argv", ["main.py", command, where, circuit, *options])
+    main.main()
+    told = capsys.readouterr().out
+    assert ("less reliable" in told and "2.18" in told) == (circuit == "catalunya")
+    assert ("not shown to beat the base policy" in told) == (circuit == "austin")
