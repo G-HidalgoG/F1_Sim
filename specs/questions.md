@@ -53,16 +53,20 @@ The answers have the limits of the simulator, which does not beat the two refere
 | Q6 | The memory at its peak is the same with 2 batches and with 6. The file is read back with the same numbers |
 
 ## What if: `whatif` (Block 17)
-`python main.py whatif --circuit <circuit> --car <car> --from-lap <lap> --plan "20:H,38:M" [--target <target>] [--rivals policy|real] [-N <races>] [--pace race|before] [--seed <seed>]`. `--search` instead of `--plan` tries every plan, and then `--target` is needed. By default, 20,000 races.
+`python main.py whatif --circuit <circuit> --car <car> --from-lap <lap> --plan "20:H,38:M" [--target <target>] [--rivals policy|real] [--track drawn|real] [-N <races>] [--pace race|before] [--seed <seed>]`. `--search` instead of `--plan` tries every plan, and then `--target` is needed. By default, 20,000 races.
 
 **Start.** Without `--from-lap`, or with 1, from the grid, with lap 1 drawn. From lap 2 on, from the real state at the decision of that lap, as the pitwall estimates it: real gaps, tyres, track status, and cars still running, without anything from later.
 
 **Plan of the car.** `20:H` is a stop whose first lap on hards is lap 20, as in the rest of the project. A plan is refused if a stop is before `--from-lap` or after the last lap, if the laps are not in order, or if the car would end without having used two compounds, counting those already used.
 
+**Which question it is.** The pace chosen says it, and sets what the rivals and the track do unless `--rivals` or `--track` say otherwise. The screen always shows the three.
+- `--pace race` (default): what would have happened in that race. By default, `--rivals real` and `--track real`, which go together: the real stops answered to the real neutralizations.
+- `--pace before`: a prediction. By default, `--rivals policy` and `--track drawn`, which use nothing from later.
+
 **Rivals.**
-- `policy` (default): the tables they follow in `race`. They react to the safety cars of each simulated race.
+- `policy`: the tables they follow in `race`. They react to the neutralizations of each scenario.
 - `real`: their stops of the real race, on the same laps and compounds.
-  - Those stops answered to the real neutralizations, which are not the simulated ones. Between 1 and 7 real stops per race were not made on a green track. The screen says how many.
+  - With `--track drawn`, those stops answered to neutralizations that are not the simulated ones, and the screen warns of it. Between 1 and 7 real stops per race were not made on a green track. The screen says how many.
   - A rival that really retired has no stops after that. From its last real lap on, it follows the table with the mean parameters.
   - A stop at the start of `--from-lap` that the state already includes, because the car had left the pits, must not be made twice.
 
@@ -72,49 +76,53 @@ The answers have the limits of the simulator, which does not beat the two refere
 - **the bad case:** the position that is only exceeded in 10% of the races where the car finishes, and, apart, the probability of retiring. Taken over all the races it would only say "it retires", because that happens in about 1 of 5. Both plans retire in the same races.
 
 **Search, `--search`.** Every legal plan of one and two stops from that lap, ordered by the probability of the target, with its error.
-1. Each plan runs the same 1,000 races. In Hungary from the grid there are 21,321 plans, of which 18,906 are legal for a car that starts on softs. Measured: 1,000 plans in 8.5 s, so about 3 minutes for all. They run in groups of 50, because each plan needs its own table and all of them together would take about 9 GB.
-2. The best 20 run 20,000 races with scenarios not used before, and are ordered only by them. The screen shows both results and how much is lost between them, and marks those that cannot be told from the best, with the paired error.
+1. Each plan runs the same 1,000 races, always with `--track drawn`, because repeating the real track takes several times longer. The rivals follow their policy, unless `--rivals real` is written. In Hungary from the grid there are 21,321 plans, of which 18,906 are legal for a car that starts on softs. Measured: 1,000 plans in 8.5 s, so about 3 minutes for all. They run in groups of 50, because each plan needs its own table and all of them together would take about 9 GB.
+2. The best 20 run 20,000 races with scenarios not used before, with the same track and rivals as in step 1. The screen shows both results and how much is lost between them, which is only the luck of the search.
+3. If the question has another track or other rivals, as it does by default, the best 20 run again with them, in the scenarios of step 2. This is the result of the question. It is not mixed with the loss of step 2, because there the conditions change too.
+- **Order:** that of step 3 or, without it, of step 2, never that of step 1. Those that cannot be told from the best are marked, with the paired error.
+- **Known limit, said on screen:** the 20 are chosen with drawn neutralizations, so a plan that is only good with the real ones may be left out. It can be asked by hand.
 - **Said on screen:** "The best of many plans looks better than it is, because it is also the luckiest." In a trial with 1,000 random plans for car 44 in Hungary, the best one went from 47.6% to 46.4% of podiums with new random numbers. With all the plans it can be more.
 - A plan that takes a tyre past the oldest one in the data is tried and marked: its wear is extrapolated.
 
-**Easy traffic.** The 20 best plans, and also a plan given by hand, are repeated with the easy traffic of the engines (`compare.easy_traffic`, `specs/engines.md`), with the same scenarios and random numbers. The real plan is repeated too, because the advantage is always measured against it.
+**Easy traffic.** The 20 best plans, and also a plan given by hand, are repeated with the easy traffic of the engines (`compare.easy_traffic`, `specs/engines.md`), with the same scenarios, random numbers, track, and rivals as their final result. The real plan is repeated too, because the advantage is always measured against it.
 - **Advantage:** the difference with the real plan in the probability of the target or, without a target, in the mean position, with its paired error. It is better or worse if it exceeds 2 errors, and otherwise not clear.
 - **Mark:** a plan "depends on the traffic model" if that verdict is not the same with both traffics. Both advantages are always shown with their errors, because a plan close to the limit can change verdict by little.
-- The order of the search does not change: it is that of the calibrated traffic.
+- The order does not change: it is that of the calibrated traffic.
 - A plan without the mark is not proven right: only this part of the model has been changed.
 
 **Said on screen, always:**
 - "Plans that depend on an undercut or on traffic are less reliable: the simulator exaggerates the cost of being stuck behind another car."
 - A plan is fixed: it does not react to a safety car, as a real team would. The real plan is replayed in the same way, so the comparison between both is fair, but neither probability is that of a team that reacts.
-- The real safety cars and VSCs are not repeated: from the starting state on, each simulated race draws its own. So the real plan does not reproduce the real result.
+- The track used. With `real`: "Each lap has one status for all the cars: the one that this car had when deciding." With `drawn`: the real safety cars and VSCs are not repeated, and each simulated race draws its own.
+- In both cases the noise, the delays, the overtakes, and the retirements are drawn, so the real plan does not reproduce the real result.
 
 ### Tests
 | Test | What it checks |
 | --- | --- |
 | Q7 | The car makes exactly the stops of its plan in every race, until it retires. Illegal plans are refused |
-| Q8 | Asking for the real plan gives a difference of exactly 0 in every race |
+| Q8 | Asking for the real plan gives a difference of exactly 0 in every race, with both options of `--track` |
 | Q9 | With `--rivals real`, each rival makes its real stops, and a stop already in the state is not repeated |
 | Q10 | In a short race, the search finds the same plans as writing them all by hand, and each one gives the same in a group as alone |
 | Q11 | The second pass uses none of the scenarios of the first. With invented plans that are all equal, the best of the first pass is above the true value, and the results of the second are not, within 3 errors |
 | Q12 | With `--pace before`, deleting everything after the decision of `--from-lap` does not change the state, the pace, or the result of the plan. The real plan, and the real stops of the rivals, are from later by definition |
 | Q13 | With easy traffic, the plan and the real plan live the same scenarios as with the calibrated one. With invented results, the mark appears when the verdict changes and only then |
+| Q14 | With `--track real`, the races in stretches are those of the reference core with the status imposed, to the last digit, also with safety cars, and a race with a single status is that of a normal call. Each pace gives its default track and rivals, and the first step of the search never repeats the real track |
 
-### Repeating the real safety cars and VSCs: `--track real` (proposed, not approved yet)
-**Can it be done without changing the cores? Yes.** The option is not part of Block 17 until the user approves it.
+### Repeating the real safety cars and VSCs: `--track real` (approved on 2026-12-28)
+It is part of Block 17 and does not change the cores.
 
 - **What does not work:** writing the real sequence in `status_changes`. Its probabilities depend on the status and on the laps already spent in it, not on the lap of the race. In Catalunya there is one VSC of one lap and another of two, and no table gives both.
 - **What works:** cutting the race into stretches with the same status. Each one is a normal call to `core_numba.simulate`, with `laps` as its last lap, the real status in the state, and `status_changes=None`, which keeps the status as it is. The next stretch starts from the end of the previous one.
 - **What has to be added, in `whatif.py`:** the core returns the times and who is still running, but not the tyres or the noise. They are worked out again outside it. The tyres come from the action tables, which do not look at the times, and the noise from its own random numbers and `car.next_noise`.
 - **Tried (2026-12-28)**, in a script outside the repository: 60 races of Catalunya from the grid, with the real sequence of car 44 and with an invented one with two safety cars and two VSCs. The times, the retirements, the positions, and the tyres and noise of the cars still running are identical, to the last digit, to those of `core.advance_lap` with the status imposed on each lap.
-- **Cost:** 10,000 races in 9 stretches take 0.66 s, against 0.08 s for a whole race. The real races have 3 to 5 stretches at most, so a search would still take several times longer than without the option.
+- **Cost:** 10,000 races in 9 stretches take 0.66 s, against 0.08 s for a whole race. The real races have 3 to 5 stretches at most, so a full search would take several times longer. That is why it is only used for the 20 best plans, for a plan given by hand, and for the real plan they are compared with.
 
 **How it would work**
-- `--track drawn` (default) or `--track real`. With `real`, every scenario has the same status on each lap, from `--from-lap` on. The plan and the real plan are still compared race by race. The rest of the randomness does not change, nor do the tables of the rivals, which do not know what is coming.
-- **One status per lap for all the cars,** as always in the simulator: the one at the decision of our car on that lap, as in the pitwall. In the real race, cars on the same lap saw different things: in Hungary the winner had no VSC at any decision, and other cars had one on lap 55, 56, or 57. A neutralization that falls between two decisions of our car is lost.
+- With `real`, every scenario has the same status on each lap, from `--from-lap` on. The plan and the real plan are compared race by race. The rest of the randomness does not change, nor do the tables of the rivals, which do not know what is coming.
+- **One status per lap for all the cars,** as always in the simulator, and said on screen: the one at the decision of our car on that lap, as in the pitwall. In the real race, cars on the same lap saw different things: in Hungary the winner had no VSC at any decision, and other cars had one on lap 55, 56, or 57. A neutralization that falls between two decisions of our car is lost.
 - After the last decision of our car, the status is that of the decisions of the winner, but never one from before that last decision, so that a lapped car does not live the same VSC twice.
 - **Known limit:** none of the four calibrated races had a safety car at any decision, only VSCs, so today the option would only repeat VSCs.
-- **On screen:** the status is known afterwards, so the answer is about that race and not a prediction. It fits `--rivals real`, whose stops answered to those same neutralizations. With `--pace before` there is an extra warning.
-- **Test, Q14, only if approved:** the races in stretches are those of the reference core with the status imposed, to the last digit, also with safety cars; and a race with a single status is that of a normal call.
+- **On screen:** the status is known afterwards, so the answer is about that race and not a prediction. If it is asked with `--pace before`, there is an extra warning.
 
 ## Known limits
 - With `--pace race` the simulator knows things nobody knew before the start: it must not be read as a prediction.

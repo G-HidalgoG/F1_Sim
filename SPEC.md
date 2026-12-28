@@ -66,7 +66,7 @@ Keep one thin entry point: `main.py`.
 
 `python main.py explain --circuit <circuit> --car <car> --target <target>` simulates `-N` races (100,000 by default) from the real grid, and compares those where the car reaches the target (`win`, `podium`, `points`, or a position or better) with all of them: how often each event of luck and each decision happens in both, their ratio with its interval, and the most common pairs. It warns when fewer than 1,000 races reach the target. It says on screen that this shows what goes together with the result, not what causes it.
 
-`python main.py whatif --circuit <circuit> --car <car> --from-lap <lap> --plan "20:H,38:M"` compares a plan of the car with what it really did, from the real state at that lap or from the grid, with the same random numbers, in `-N` races (20,000 by default). `--rivals` chooses whether the rivals follow their policy (`policy`, the default) or their real stops (`real`). `--search` tries every plan of one or two stops instead, orders them by the probability of the `--target`, and repeats the best 20 with new random numbers. The 20 best plans and a plan given by hand are repeated with the easy traffic, and those that depend on the traffic model are marked.
+`python main.py whatif --circuit <circuit> --car <car> --from-lap <lap> --plan "20:H,38:M"` compares a plan of the car with what it really did, from the real state at that lap or from the grid, with the same random numbers, in `-N` races (20,000 by default). `--rivals` chooses whether the rivals follow their policy (`policy`) or their real stops (`real`), and `--track` whether the neutralizations are drawn (`drawn`) or those of the race (`real`), with one status per lap for all the cars. By default both are `real` with `--pace race`, and `policy` and `drawn` with `--pace before`. `--search` tries every plan of one or two stops instead, orders them by the probability of the `--target`, and repeats the best 20 with new random numbers. The full search always draws the neutralizations: the real ones are only used for the 20 best plans and for a plan given by hand. The 20 best plans and a plan given by hand are repeated with the easy traffic, and those that depend on the traffic model are marked.
 
 In both, `--pace race` (the default) uses the pace of the race itself and `--pace before` the one known before it, and the screen says which. `--seed` changes the random numbers. The answers are saved as JSON in `results/questions/`. They need the same data as `race` and `pitwall` (`specs/questions.md`).
 
@@ -241,7 +241,7 @@ Build one block at a time, in the order they are listed (Block 13 goes between 5
 - **Depends on:** 16
 - **Context:** `specs/state.md`, `specs/policies.md`, `specs/engines.md`, `specs/pitwall.md`, `specs/questions.md`
 - **Files:** `pitwall/whatif.py`, `main.py`, `tests/test_whatif.py`, `reports/questions.md`
-- **Done when:** Q7 to Q13; the report has one plan and one search per circuit, with their times; and `race` and `pitwall` print the same as before.
+- **Done when:** Q7 to Q14; the report has one plan and one search per circuit, with their times; and `race` and `pitwall` print the same as before.
 - **Parallel subtasks (optional):** none
 
 Blocks 9 and 10 are independent of each other and can run in parallel. Blocks 16 and 17 do not depend on 7, 9, 10, or 12, nor these on them.
