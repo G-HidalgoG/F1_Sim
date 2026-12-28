@@ -27,7 +27,8 @@ nav a[aria-current] { color: var(--ink); font-weight: 700; border-color: var(--i
 .view { padding: 14px 24px 80px; max-width: 1900px; margin: 0 auto; display: grid; gap: 14px; }
 .view > * { min-width: 0; }
 .says, .quiet, .legend, .made { color: var(--quiet); font-size: 14px; }
-.quiet { max-width: 90ch; }
+.quiet { max-width: 100ch; }
+.decision .quiet { font-size: 13px; line-height: 1.35; }
 .controls { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; }
 .main { background: var(--ink); color: var(--ground); font-weight: 700; border-color: var(--ink); }
 .answer { font-size: clamp(20px, 1.6vw, 28px); line-height: 1.35; max-width: 72ch; }
@@ -47,7 +48,7 @@ svg { display: block; width: 100%; height: auto; }
 .save { font-size: 13px; font-weight: 400; padding: 2px 8px; margin-left: 14px; }
 .race .car:hover polyline:nth-child(2) { stroke: var(--ink); stroke-width: 3; }
 
-.stories .list { display: grid; gap: 6px; margin: 8px 0 18px; max-width: 110ch; }
+.stories .list { display: grid; gap: 4px; margin: 8px 0 18px; font-size: 14px; }
 .stories .list button { text-align: left; background: none; border-color: transparent; border-left: 3px solid var(--rule); border-radius: 0; padding: 5px 12px; }
 .stories .list button:hover { border-left-color: var(--quiet); }
 .stories .list button[aria-pressed=true] { border-left-color: var(--driver); background: var(--raised); }
@@ -97,7 +98,7 @@ svg { display: block; width: 100%; height: auto; }
 .spoil { white-space: nowrap; color: var(--quiet); }
 .spoiled .spoil { color: var(--flag); font-weight: 700; }
 .spoiled .race { outline: 2px dashed var(--flag); outline-offset: 6px; }
-.pitwall .answer { min-height: 2.7em; max-width: none; }
-@media (min-width: 1700px) { .pitwall .answer { min-height: 1.35em; } }
+.pitwall .answer { min-height: 2.6em; max-width: none; }
+.then { font-size: 0.8em; color: var(--quiet); }
 .clean .goal, .clean .spoil { display: none; }
 @media (max-width: 1000px) { .pit { grid-template-columns: minmax(0, 1fr); } }

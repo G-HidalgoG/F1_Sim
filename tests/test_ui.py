@@ -9,6 +9,7 @@ import threading
 import time
 
 import numpy as np
+import pandas as pd
 import pytest
 from test_monte_carlo import load_main
 
@@ -198,6 +199,17 @@ def test_the_sentences_when_nothing_stands_out_or_nothing_is_reached():
     assert "nothing to compare" in answers.sentences(found, EXPLAIN | {"target": "4"}, 6)[1]
     assert "finishes 4th or better" in answers.sentences(found, EXPLAIN | {"target": "4"}, 6)[0]
     assert [answers.percent(x) for x in (0.123, 0.0128, 0.00042)] == ["12%", "1.3%", "0.042%"]
+
+
+def test_what_hardly_changes_does_not_stand_out():
+    row = {"shown": True, "clear": True, "ratio": 1.01, "decision": True, "event": "1 stop"}
+    row |= {"with_target": 0.634, "in_general": 0.628, "importance": 0.6}
+    found = {"probability": {"value": 0.8, "low": 0.79, "high": 0.81}, "reached": 4000}
+    told = answers.sentences(found | {"events": pd.DataFrame([row])}, EXPLAIN, 6)
+    assert "Nothing stands out" in told[1]
+    row |= {"with_target": 0.75, "importance": 12.2}
+    told = answers.sentences(found | {"events": pd.DataFrame([row])}, EXPLAIN, 6)
+    assert "in decisions, 1 stop (75% of those races, against 63% of all)" in told[1]
 
 
 def test_u3_simulate_is_the_answer_of_race():
@@ -465,6 +477,11 @@ for (let i = 0; i < 60; i++) {
     if (moment.kind !== "track") assert(race.crossed[moment.car][moment.lap - 1] <= now);
   }
   tried += 1;
+}
+// A car that will not come back is not out until it has been silent for long enough.
+for (const car of Object.keys(race.retired)) {
+  const heard = race.crossed[car].at(-1), out = (now) => visible(race, now).out.includes(Number(car));
+  assert(heard + 60 < race.out_at[car] && !out(heard + 1) && !out(race.out_at[car] - 1) && out(race.out_at[car]));
 }
 const all = visible(race, null);
 console.log(JSON.stringify({ moments: tried, whole: all.position[63].length === race.position[63].length && all.out.length === 3 }));

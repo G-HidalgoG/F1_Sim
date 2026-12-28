@@ -106,7 +106,8 @@ function tabChange(name, values) {
 }
 
 function notice(circuit, real) {
-  $("notice").replaceChildren(el("strong", {}, real ? "Real race" : "Simulated"), " ", circuit.limits.join(" "));
+  $("notice").replaceChildren(el("strong", {}, real ? "Real race" : "Simulated"), " ", circuit.limits.join(" "),
+    circuit.limits.some((limit) => limit.includes("M2")) ? " M2 is the engine that gives the advice, and the base policy is the best plan for a car alone on track." : "");
 }
 
 // One calculation at a time.

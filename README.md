@@ -62,9 +62,21 @@ python main.py compare --circuit hungaroring --races 8 # decision engines agains
 python main.py pitwall --race hungaroring --car 1      # follows the real race with car 1
 python main.py explain --circuit austin --car 63 --target win       # what goes together with a win of car 63
 python main.py story --circuit austin --car 63 --scenario 38111     # tells one of those simulated races
+python main.py ui                                      # all of it in the browser
 ```
 
 Eight races take about 3 minutes and are only a trial: they are too few to compare engines. Without `--races`, `compare` plays 160 and takes about an hour. `python main.py <command> --help` shows the other options, and `./check.sh` runs the tests; those that need the data are skipped without it.
+
+## Visual interface
+
+`python main.py ui` starts a server on your own computer, only for it, and opens the browser. It has three tabs: what has to happen for a driver to reach a target, with five of those races told lap by lap; full races, with the probability of each position; and the pitwall of a real race, with a map of the cars. The three share the same lap chart, with the laps across and the positions down.
+
+- **Keys:** space plays and pauses, the arrows change lap, and Esc leaves the clean view, which hides the menus to record the screen.
+- **Results** are stored in `results/ui/` and open again at once. If the calibration or the code changes, they are marked as out of date.
+- **The map** needs the positions of the cars from OpenF1. The page downloads them when asked, once per race, in about 2 minutes.
+- **The pitwall hides what comes later** in the race, unless a switch says otherwise.
+
+It needs no more libraries, and loads nothing from the internet except that download. The design is in [`specs/ui.md`](specs/ui.md).
 
 ## Circuits
 
@@ -107,6 +119,8 @@ Alexander Heilmeier and co-authors published [race-simulation](https://github.co
 
 - **What this project takes from the paper:** the lap time as a sum of effects, the order computed from the accumulated time, the log-logistic distribution for the pit stops, and the use of many simulated races. No code or parameters are copied. Its lap times under a VSC and a safety car, 1.4 and 1.6 times a normal lap, are only a comparison: here they are measured, 1.35 and 1.47 ([race](reports/race.md)).
 - **How it differs:** the parameters are fitted on races of 2026, instead of 2014 to 2019, and carry their errors into the simulations. Passing is drawn with a probability, instead of decided by a time threshold. Safety cars are drawn lap by lap, instead of before the race. And the decisions come from simulating each action from the current state of the race, not from a trained network.
+
+The visual interface was inspired by [f1-race-replay](https://github.com/IAmTomShaw/f1-race-replay), by Tom Shaw, which replays real races on a map. No code is copied.
 
 ## Data and licenses
 

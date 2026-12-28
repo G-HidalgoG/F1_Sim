@@ -139,6 +139,8 @@ class Handler(BaseHTTPRequestHandler):
             body, kind = found.read_bytes(), TYPES[found.suffix]
         else:
             body, kind = json.dumps(found, allow_nan=False).encode(), "application/json"
+        if status != 200:
+            self.close_connection = True  # what is left of a refused request is not read
         self.send_response(status)
         self.send_header("Content-Type", f"{kind}; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))

@@ -34,7 +34,7 @@ export function ordinal(n) {
   const ending = [11, 12, 13].includes(n % 100) ? "th" : { 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th";
   return `${n}${ending}`;
 }
-export const signed = (value) => (value === null ? "" : `${value < 0 ? "−" : "+"}${Math.abs(value).toFixed(2)}`);
+export const signed = (value) => (value === null ? "" : `${value.toFixed(2).startsWith("-") && Number(value.toFixed(2)) ? "−" : "+"}${Math.abs(value).toFixed(2)}`);
 
 // "car 63" becomes the name of the driver. The server only knows numbers.
 export function named(words, circuit) {

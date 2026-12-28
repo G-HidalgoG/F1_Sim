@@ -56,7 +56,7 @@ function events({ events: all }, { says, driver, circuit, options }) {
         el("span", { class: "dot", style: `background:${COLORS.quiet}` }), "in general. Greyed out: not clearly different from chance. The largest differences go first."),
       el("div", { class: "pair" }, charts),
       el("button", { onclick: () => { whole = !whole; show(); } }, whole ? "Show only the largest" : "Show every event"),
-      el("p", { class: "quiet" }, "This shows what goes together with the result, not what causes it. The cars react to the safety cars, so a stop on a certain lap may only be the trace of one. Decisions are compared among the races where the car finishes."));
+      el("p", { class: "quiet" }, "The pace of each car is not known exactly, so every race draws it: the fastest third are the races where a car was drawn faster than usual. This shows what goes together with the result, not what causes it. The cars react to the safety cars, so a stop on a certain lap may only be the trace of one. Decisions are compared among the races where the car finishes."));
   }
   show();
   return host;
@@ -111,7 +111,7 @@ function story(one, { car, circuit, driver, says }, place) {
   };
   const play = player({ steps: Array.from({ length: race.laps }, (_, i) => i + 1), last: race.laps, value: race.laps, onmove: move,
     speed: 2, speeds: [[1, "1 lap per second"], [2, "2 laps per second"], [6, "6 laps per second"]], label: (now) => `Lap ${Math.floor(now)} of ${race.laps}` });
-  place.replaceChildren(el("h2", {}, `Simulated race ${one.scenario.toLocaleString("en")}`), play.host, el("div", { class: "beside" }, view.host, told));
+  place.replaceChildren(el("h2", {}, `Simulated race ${one.scenario.toLocaleString("en")}: ${driver} in ${circuit.circuit}`), play.host, el("div", { class: "beside" }, view.host, told));
   move(race.laps);
   return view;
 }

@@ -47,6 +47,7 @@ def what_has_to_happen(options, progress):
     return answer | {"sentences": sentences(found, options, race.places[car])}
 
 
+STANDS_OUT = 2.0  # points of difference to be told in the answer: assumption
 REACHED = {"win": "wins", "podium": "finishes on the podium", "points": "finishes in the points"}
 
 
@@ -59,7 +60,8 @@ def sentences(found, options, grid) -> list[str]:
     if not found["reached"]:
         return [first, "No race reached the target, so there is nothing to compare."]
     events = found["events"]
-    clear = events[events["shown"] & events["clear"] & (events["ratio"] > 1)]
+    told = events["shown"] & events["clear"] & (events["ratio"] > 1)
+    clear = events[told & (events["importance"] >= STANDS_OUT)]
     parts = []
     for kind, some in (("luck", clear[~clear["decision"]]), ("decisions", clear[clear["decision"]])):
         if len(some):
@@ -67,7 +69,7 @@ def sentences(found, options, grid) -> list[str]:
             rates = f"{percent(top['with_target'])} of those races, against {percent(top['in_general'])}"
             parts.append(f"in {kind}, {top['event']} ({rates} of all)")
     if not parts:
-        return [first, "No event is clearly more frequent in those races than in the others."]
+        return [first, "Nothing stands out: no event is clearly more frequent in those races by 2 points or more."]
     return [first, f"What stands out: {'; '.join(parts)}."]
 
 
