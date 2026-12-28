@@ -4,7 +4,7 @@
 > Link to planning notes using repo-relative paths only (never `[[wikilinks]]`).
 
 ## 1. Scope & Done Criteria
-- **Goal:** a single core that simulates a race from any state to the end. It is used to run full races (Monte Carlo) and a pitwall that recommends one action on each lap.
+- **Goal:** a single core that simulates a race from any state to the end. It is used to run full races (Monte Carlo), a pitwall that recommends one action on each lap, and questions about a race: what has to happen, and what if.
 - **Done criteria:** `main.py` simulates a full race with its report, and replays a past 2026 race giving a recommendation on each lap within the time limit, without using future data.
 - **Out of scope:** rain, red flags, sprints, lapped cars as traffic, qualifying and practice, and simulation within the lap.
 
@@ -18,7 +18,7 @@ Default decisions, to be confirmed on approval:
 Workflow files allowed by default (do not flag in audits): `AGENTS.md`, `Rules.md`, `01_Discovery.md`, `02_Change.md`, `templates/`, `agents/`, `RUNLOG.md`, `RUNLOG_ARCHIVE.md`, `check.sh`, `.gitignore`, `README.md`, `.claude/skills/`, `specs/`, and `docs/`.
 
 ```text
-main.py                    # entry point: data, race, calibrate, compare, pitwall
+main.py                    # entry point: data, race, calibrate, compare, pitwall, explain, whatif
 pyproject.toml
 configs/                   # parameters per circuit and grid, in YAML, with their origin
 reports/                   # short results in Markdown
@@ -34,6 +34,8 @@ pitwall/
   monte_carlo.py           # full races and summary
   policies.py              # single-car table and rivals
   tracking.py              # from race data to state
+  explain.py               # what goes together with reaching a target
+  whatif.py                # plans of a car against the real one
   engines/
     rollout.py             # M0, M1, and M2
     network.py             # M3 and M4
@@ -62,6 +64,12 @@ Keep one thin entry point: `main.py`.
 
 `python main.py pitwall --race <circuit> --car <number>` follows the stored race of 2026 of one of the calibrated circuits with one car, and prints one row per lap: position, gaps, tyre and age, track status, the position in which the car would come out if it stopped, the action that M2 recommends, its advantage with its error, the second option, what M2 says with easy traffic, whether both agree, what the team did, and the cars with doubtful data. It says on screen that the parameters of the circuit come from the same race. `--time` is the limit per lap and `--seed`, between 0 and 2^32 - 2, changes the simulations. The decisions are saved in `results/pitwall/`, and `--repeat <lap>` takes one of them again and says whether it gives the same. It needs the stored races.
 
+`python main.py explain --circuit <circuit> --car <car> --target <target>` simulates `-N` races (100,000 by default) from the real grid, and compares those where the car reaches the target (`win`, `podium`, `points`, or a position or better) with all of them: how often each event of luck and each decision happens in both, their ratio with its interval, and the most common pairs. It warns when fewer than 1,000 races reach the target. It says on screen that this shows what goes together with the result, not what causes it.
+
+`python main.py whatif --circuit <circuit> --car <car> --from-lap <lap> --plan "20:H,38:M"` compares a plan of the car with what it really did, from the real state at that lap or from the grid, with the same random numbers, in `-N` races (20,000 by default). `--rivals` chooses whether the rivals follow their policy (`policy`, the default) or their real stops (`real`). `--search` tries every plan of one or two stops instead, orders them by the probability of the `--target`, and repeats the best 20 with new random numbers. The 20 best plans and a plan given by hand are repeated with the easy traffic, and those that depend on the traffic model are marked.
+
+In both, `--pace race` (the default) uses the pace of the race itself and `--pace before` the one known before it, and the screen says which. `--seed` changes the random numbers. The answers are saved as JSON in `results/questions/`. They need the same data as `race` and `pitwall` (`specs/questions.md`).
+
 If the traffic loss of a circuit is zero or negative, the circuit is accepted, but its report and `calibrate`, `race`, `compare`, and `pitwall` say that M2 will add little there. The same commands say the known limits of a circuit: that Catalunya is less reliable, and that in Austin M2 is not shown to beat the base policy.
 
 Specs, one per area. Open only the ones the block asks for:
@@ -74,6 +82,7 @@ Specs, one per area. Open only the ones the block asks for:
 - [Policies](./specs/policies.md) — base policy and rivals.
 - [Engines](./specs/engines.md) — decision engines and their comparison.
 - [Pitwall](./specs/pitwall.md) — race tracking and recommendation.
+- [Questions](./specs/questions.md) — what has to happen, and what if.
 
 | Module | Type (logic / I/O) | Input | Output |
 | --- | --- | --- | --- |
@@ -86,6 +95,8 @@ Specs, one per area. Open only the ones the block asks for:
 | `pitwall/policies.py` | logic | parameters | action table |
 | `pitwall/engines/*` | logic | state, car, model, time, seed | recommendation |
 | `pitwall/tracking.py` | logic | raw tables of a race, moment, car, parameters | state, corrected pace, recommendation with both models of traffic, and position after pitting |
+| `pitwall/explain.py` | logic | race, car, target, N, seed | counts and ratios of the events |
+| `pitwall/whatif.py` | logic | state, car, plans, rivals, parameters, seed | comparison with the real plan, and plans in order |
 | `pitwall/io/*` | I/O | network or disk | tables and files |
 
 `car.py`, `track.py`, and `rng.py` are single-car functions, written once, decorated with `@njit`, and called the same way by every version of the core. The fallback, if Block 1 shows that this fails, is in `specs/compute.md`.
@@ -217,7 +228,23 @@ Build one block at a time, in the order they are listed (Block 13 goes between 5
 - **Done when:** W5.
 - **Parallel subtasks (optional):** none
 
-Blocks 9 and 10 are independent of each other and can run in parallel.
+### Block 16 — What has to happen
+- **Goal:** `explain`: say what goes together with a car reaching a target, with its errors.
+- **Depends on:** 11, 15
+- **Context:** `specs/state.md`, `specs/monte_carlo.md`, `specs/questions.md`
+- **Files:** `pitwall/explain.py`, `pitwall/io/files.py`, `main.py`, `tests/test_explain.py`, `reports/questions.md`
+- **Done when:** Q1 to Q6; the report has one example per circuit; and `race` and `pitwall` print the same as before.
+- **Parallel subtasks (optional):** none
+
+### Block 17 — What if
+- **Goal:** `whatif`: compare a plan with the real one, and find the best plans, with their errors and whether they depend on the traffic model.
+- **Depends on:** 16
+- **Context:** `specs/state.md`, `specs/policies.md`, `specs/engines.md`, `specs/pitwall.md`, `specs/questions.md`
+- **Files:** `pitwall/whatif.py`, `main.py`, `tests/test_whatif.py`, `reports/questions.md`
+- **Done when:** Q7 to Q13; the report has one plan and one search per circuit, with their times; and `race` and `pitwall` print the same as before.
+- **Parallel subtasks (optional):** none
+
+Blocks 9 and 10 are independent of each other and can run in parallel. Blocks 16 and 17 do not depend on 7, 9, 10, or 12, nor these on them.
 
 ## 6. Final Smoke Test
 - **Run:** `python main.py race --circuit <circuit> -N 10000` and `python main.py pitwall --race <circuit> --car <number>`
