@@ -17,6 +17,7 @@ class Tab:
 
 TABS = (
     Tab("explain", "What has to happen", "What goes together with a driver reaching a target, and what those races look like.", {"calibration": options.calibration, "pace": options.pace, "car": options.car_with_pace, "target": options.target, "races": options.races, "seed": options.seed}, answers.what_has_to_happen),
+    Tab("simulate", "Simulate", "How likely each final position is for every driver, from the real grid.", {"calibration": options.calibration, "pace": options.pace, "races": options.races, "seed": options.seed}, answers.simulate),
 )  # fmt: skip
 
 # Not a tab: the positions of the cars for the map, which are downloaded only when asked for.

@@ -110,7 +110,7 @@ function story(one, { car, circuit, driver, says }, place) {
     if (all) told.lastElementChild?.scrollIntoView({ block: "nearest" });
   };
   const play = player({ steps: Array.from({ length: race.laps }, (_, i) => i + 1), last: race.laps, value: race.laps, onmove: move,
-    speeds: [[2, "2 laps per second"], [1, "1 lap per second"], [6, "6 laps per second"]], label: (now) => `Lap ${Math.floor(now)} of ${race.laps}` });
+    speed: 2, speeds: [[1, "1 lap per second"], [2, "2 laps per second"], [6, "6 laps per second"]], label: (now) => `Lap ${Math.floor(now)} of ${race.laps}` });
   place.replaceChildren(el("h2", {}, `Simulated race ${one.scenario.toLocaleString("en")}`), play.host, el("div", { class: "beside" }, view.host, told));
   move(race.laps);
   return view;

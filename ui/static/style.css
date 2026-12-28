@@ -59,7 +59,7 @@ svg { display: block; width: 100%; height: auto; }
 .told .track { color: var(--flag); }
 
 .player { display: flex; align-items: center; gap: 8px; }
-.player input { flex: 1; min-width: 120px; }
+.player input[type=range] { flex: 1; min-width: 120px; }
 .player output { min-width: 9.5em; text-align: right; font-weight: 700; }
 .play { min-width: 5em; font-weight: 700; }
 
@@ -73,3 +73,31 @@ svg { display: block; width: 100%; height: auto; }
 
 @media (min-width: 2200px) { html { font-size: 18px; } }
 @media (max-width: 1000px) { .beside { grid-template-columns: minmax(0, 1fr); } nav { margin-left: 0; } .pair { grid-template-columns: minmax(0, 1fr); } }
+
+.heat { max-width: 1500px; }
+.heat .row { cursor: pointer; }
+.heat .row:hover > rect { fill: var(--raised); }
+
+.pit { grid-template-columns: minmax(0, 1fr) clamp(320px, 25vw, 460px); }
+.side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.map svg { max-height: 34vh; }
+.decision { display: grid; gap: 8px; margin-top: 6px; }
+.decision table { width: 100%; border-collapse: collapse; }
+.decision th { text-align: right; font-weight: 400; color: var(--quiet); }
+.decision td { text-align: right; padding: 3px 0; border-top: 1px solid var(--rule); }
+.decision th:first-child, .decision td:first-child { text-align: left; }
+.decision .dot { margin: 0 6px 0 0; }
+.dot.none { background: none; border: 2px solid var(--quiet); }
+.decision .best td { font-weight: 800; }
+.decision dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 14px; margin: 0; }
+.decision dt { color: var(--quiet); }
+.decision dd { margin: 0; }
+.goal { color: var(--quiet); }
+.told.short { max-height: 190px; }
+.spoil { white-space: nowrap; color: var(--quiet); }
+.spoiled .spoil { color: var(--flag); font-weight: 700; }
+.spoiled .race { outline: 2px dashed var(--flag); outline-offset: 6px; }
+.pitwall .answer { min-height: 2.7em; max-width: none; }
+@media (min-width: 1700px) { .pitwall .answer { min-height: 1.35em; } }
+.clean .goal, .clean .spoil { display: none; }
+@media (max-width: 1000px) { .pit { grid-template-columns: minmax(0, 1fr); } }

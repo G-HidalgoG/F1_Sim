@@ -103,7 +103,7 @@ function drawPasses(moments, at) {
 function drawEdges(race, shown, at, car, circuit, width) {
   const label = (place, one, x, anchor, isOut) => text(x, at.y(place) + 4.5, nameOf(one, circuit), {
     "text-anchor": anchor, fill: one === car ? COLORS.driver : isOut ? COLORS.line : COLORS.ink,
-    "font-weight": one === car ? 800 : 400, "data-car": one });
+    "font-weight": one === car ? 800 : 400, "data-car": one, stroke: COLORS.ground, "stroke-width": 5, "paint-order": "stroke" });
   const last = at.x(shown.leader) + 14;
   return [
     Object.entries(race.grid).map(([one, place]) => label(place, Number(one), at.left - 34, "end")),
@@ -138,7 +138,7 @@ function drawStrips(shown, at, car, rows) {
 export function raceView({ race, moments, car, circuit, real, title, file }) {
   const host = el("div", { class: "race" });
   const chart = draw("svg", { role: "img" });
-  let now = null, rows = [];
+  let now = null, rows = [], drawn = null;
   const save = saveButton(() => chart, () => ({ title: title(), real, name: file }));
   const legend = el("p", { class: "legend" }, el("span", { class: "key up" }), "gains a place on track ",
     el("span", { class: "key down" }), "loses one ", ...["SOFT", "MEDIUM", "HARD"].flatMap((name) =>
@@ -165,14 +165,20 @@ export function raceView({ race, moments, car, circuit, real, title, file }) {
   watch.observe(host);
   return {
     host,
-    show(moment, more = []) { now = moment; rows = more; if (host.isConnected) redraw(); },
+    // Between two lines crossed nothing changes, so nothing is drawn again.
+    show(moment, more = []) {
+      const shown = visible(race, moment), key = JSON.stringify([shown.done, shown.out, more]);
+      now = moment;
+      rows = more;
+      if (host.isConnected && key !== drawn) { drawn = key; redraw(); }
+    },
     close: () => watch.disconnect(),
   };
 }
 
 // Play, speed, and a slider. `steps` are the moments where the arrows stop: one per lap.
-export function player({ steps, last, value, speeds, label, onmove }) {
-  let now = value, speed = speeds[0][0], before = null, playing = false;
+export function player({ steps, last, value, speeds, speed, label, onmove }) {
+  let now = value, before = null, playing = false;
   const slider = el("input", { type: "range", min: steps[0], max: last, step: "any", value, "aria-label": "Moment of the race",
     oninput: () => move(Number(slider.value)) });
   const button = el("button", { class: "play", onclick: () => toggle() }, "Play");
@@ -212,7 +218,7 @@ export function player({ steps, last, value, speeds, label, onmove }) {
     el("button", { title: "Previous lap (left arrow)", "aria-label": "Previous lap", onclick: () => lap(-1) }, "‹"),
     el("button", { title: "Next lap (right arrow)", "aria-label": "Next lap", onclick: () => lap(1) }, "›"),
     el("select", { "aria-label": "Speed", onchange: (event) => { speed = Number(event.target.value); } },
-      speeds.map(([each, name]) => el("option", { value: each }, name))),
+      speeds.map(([each, name]) => el("option", { value: each, selected: each === speed }, name))),
     slider, said);
   return { host, move, now: () => now };
 }
