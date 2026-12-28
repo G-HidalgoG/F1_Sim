@@ -1,8 +1,9 @@
 # F1 race simulator and pitwall
 
-It simulates a Formula 1 race lap by lap, from any moment to the end. It is used in two ways:
+It simulates a Formula 1 race lap by lap, from any moment to the end. It is used in three ways:
 
 - **Full races:** thousands of simulated races from the real grid, with the probability of each final position.
+- **Questions:** what has to happen for a car to win, or to reach another target, and the story of one of those simulated races.
 - **Pitwall:** it follows a past race of 2026 with one car and, on each lap, recommends to continue or to pit for soft, medium, or hard tyres. It only uses what was known at that moment of the race.
 
 > This is an unofficial project. It is not related to Formula 1 companies, the FIA, or any team. F1, FORMULA 1, and related marks are trade marks of Formula One Licensing B.V.
@@ -59,6 +60,8 @@ python main.py calibrate --circuit hungaroring         # fits the circuit and wr
 python main.py race --circuit hungaroring              # 10,000 full races from the real grid
 python main.py compare --circuit hungaroring --races 8 # decision engines against the base policy
 python main.py pitwall --race hungaroring --car 1      # follows the real race with car 1
+python main.py explain --circuit austin --car 63 --target win       # what goes together with a win of car 63
+python main.py story --circuit austin --car 63 --scenario 38111     # tells one of those simulated races
 ```
 
 Eight races take about 3 minutes and are only a trial: they are too few to compare engines. Without `--races`, `compare` plays 160 and takes about an hour. `python main.py <command> --help` shows the other options, and `./check.sh` runs the tests; those that need the data are skipped without it.

@@ -1,5 +1,8 @@
-"""Local copy of the races, in Parquet, and parameters of each circuit and saved decisions, in YAML."""
+"""Local copy of the races, in Parquet, parameters of each circuit and saved decisions, in YAML, and
+answers to the questions, in JSON."""
 
+import json
+import math
 from pathlib import Path
 
 import numpy as np
@@ -10,6 +13,7 @@ import yaml
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "configs"
 DECISIONS_DIR = Path(__file__).resolve().parents[2] / "results" / "pitwall"
+ANSWERS_DIR = Path(__file__).resolve().parents[2] / "results" / "questions"
 RAW_TABLES = (
     "laps",
     "stints",
@@ -96,6 +100,32 @@ def load_decisions(name: str) -> dict:
     if not path.exists():
         raise FileNotFoundError(f"no decisions are saved in {path}: run the race first")
     return yaml.load(path.read_text(), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
+
+
+def save_answer(name: str, content: dict) -> Path:
+    """Answer to a question, as JSON that any program can read. Numbers are written in full."""
+    ANSWERS_DIR.mkdir(parents=True, exist_ok=True)
+    path = ANSWERS_DIR / f"{name}.json"
+    path.write_text(json.dumps(json_ready(content), allow_nan=False))
+    return path
+
+
+def load_answer(name: str) -> dict:
+    return json.loads((ANSWERS_DIR / f"{name}.json").read_text())
+
+
+def json_ready(entry):
+    """The same content with the types of JSON. A table is a list of rows, and a number that is missing or
+    infinite is null."""
+    if isinstance(entry, pd.DataFrame):
+        entry = entry.to_dict("records")
+    if isinstance(entry, dict):
+        return {str(key): json_ready(value) for key, value in entry.items()}
+    if isinstance(entry, np.ndarray | np.generic):
+        entry = entry.tolist()
+    if isinstance(entry, list | tuple):
+        return [json_ready(value) for value in entry]
+    return None if isinstance(entry, float) and not math.isfinite(entry) else entry
 
 
 def _plain(entry):

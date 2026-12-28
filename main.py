@@ -2,7 +2,8 @@
 results and neutralizations of several seasons. `calibrate` fits the parameters of a circuit on them
 and writes them in `configs/`. `race` simulates full races of a calibrated circuit. `compare` plays
 races with the decision engines, or shows one of them lap by lap. `pitwall` follows a real race and
-recommends an action on each lap."""
+recommends an action on each lap. `explain` says what goes together with a car reaching a target, and
+`story` tells one of the simulated races."""
 
 import argparse
 import time
@@ -10,7 +11,7 @@ import time
 import numpy as np
 import pandas as pd
 
-from pitwall import calibration, monte_carlo, policies, tracking
+from pitwall import calibration, explain, monte_carlo, policies, story, tracking
 from pitwall.engines import compare, rollout
 from pitwall.io import files, jolpica_source, openf1_source
 
@@ -85,12 +86,16 @@ def main():
     )
     add_compare(commands)
     add_pitwall(commands)
+    add_questions(commands)
     args = parser.parse_args()
     if args.command == "pitwall":
         run_pitwall(args, parser)
         return
     if args.command == "compare":
         run_compare(args, parser)
+        return
+    if args.command in ("explain", "story"):
+        {"explain": run_explain, "story": run_story}[args.command](args, parser)
         return
     if args.command == "race" and args.N < 1:
         parser.error("-N must be at least 1")
@@ -136,6 +141,25 @@ def add_pitwall(commands):
     parser.add_argument("--seed", type=int, default=0, help="of the simulations of M2")
     parser.add_argument("--time", type=float, default=5.0, help="limit per lap, in seconds")
     parser.add_argument("--repeat", type=int, metavar="LAP", help="take a saved decision again")
+
+
+def add_questions(commands):
+    asked = commands.add_parser("explain", help="what goes together with a car reaching a target")
+    told = commands.add_parser("story", help="tell one of the simulated races in order")
+    for parser in (asked, told):
+        parser.add_argument("--circuit", choices=CALIBRATED, required=True)
+        parser.add_argument("--car", type=int, required=True, help="number of the car")
+        parser.add_argument("--seed", type=int, default=0)
+        parser.add_argument(
+            "--pace",
+            choices=("race", "before"),
+            default="race",
+            help="pace of the cars in that race, or the one known before it",
+        )
+    asked.add_argument("--target", required=True, help="win, podium, points, or a position or better")
+    asked.add_argument("-N", type=int, default=100_000, help="number of races")
+    told.add_argument("--scenario", type=int, required=True, help="number of the race")
+    told.add_argument("--all", action="store_true", help="also what does not affect the car")
 
 
 def run_data(circuit, refresh):
@@ -291,6 +315,146 @@ def run_race(circuit, seed, n, scenario):
     print(positions.loc[table.index].round(3).to_string())
     laps = pd.Series(counts.stop_lap.sum(axis=0) / (n * len(cars)), name="stops per car")
     print("\nStops per car on each lap:", laps[laps > 0].round(3).to_dict())
+
+
+def load_question(circuit, pace):
+    """Race of a question, with the pace the cars had in it or, with `before`, that of the races run
+    earlier, as the pitwall does, and the first lap of the other races. Also the cars left out."""
+    if pace == "race":
+        return load_race(circuit)
+    raw, config, _ = load_before_race(f"{YEAR}_{circuit}")
+    result, _ = load_grid(circuit)
+    places = calibration.starting_places(result)
+    places = places.loc[list(config["lap_time"]["base"]["cars"])].rank()
+    start = calibration.fit_start(load_first_laps(without=circuit))
+    tyres = monte_carlo.starting_tyres(raw["stints"])
+    race = monte_carlo.Race(config, int(result["laps"].max()), places, start, tyres)
+    return race, sorted(set(result["driver_number"]) - set(places.index))
+
+
+PACE_USED = {
+    "race": """Pace: that of the cars in this same race, so this is a hypothetical question and not a prediction.
+What is drawn for a car is only how well its pace is known.""",
+    "before": """Pace: that of the cars in the races run before this one. What is drawn for a car is how well it is
+known and also how much it changes from one race to another.""",
+}
+
+
+def open_question(args, parser):
+    """Load the race of a question and say what has to be known to read the answer."""
+    if args.seed < 0:
+        parser.error("--seed cannot be negative")
+    race, left_out = load_question(args.circuit, args.pace)
+    cars = list(race.config["lap_time"]["base"]["cars"])
+    if args.car not in cars:
+        parser.error(f"--car must be one of {cars}")
+    warn_easy_traffic(race.config)
+    warn_known_limits(args.circuit)
+    print(f"{YEAR}_{args.circuit}: {race.laps} laps, {len(cars)} cars, seed {args.seed}")
+    if left_out:
+        print("Without clean laps to know their pace, so they do not race:", *left_out)
+    print(PACE_USED[args.pace])
+    print("The parameters of the circuit come from this same race.\n")
+    return race
+
+
+def tell_race(race, args, scenario, everything=False):
+    """One race lap by lap, to draw it, and what happens to the car in it."""
+    drawn = story.picture(monte_carlo.one_race(race, args.seed, scenario), race.places)
+    return {"race": drawn, "moments": story.tell(drawn, args.car, everything)}
+
+
+def run_explain(args, parser):
+    if args.N < 1:
+        parser.error("-N must be at least 1")
+    try:
+        explain.target_position(args.target)
+    except ValueError as error:
+        parser.error(f"--target: {error}")
+    race = open_question(args, parser)
+    found = explain.explain(race, args.car, args.target, args.N, args.seed)
+    show_explanation(found, args)
+    for one in found["races"]:
+        one |= tell_race(race, args, one["scenario"])
+    question = {name: getattr(args, name) for name in ("circuit", "car", "target", "pace", "seed")}
+    limits = {"known_limits": KNOWN_LIMITS.get(args.circuit), "pace": PACE_USED[args.pace]}
+    name = f"explain_{args.circuit}_car{args.car}_{args.target}_{args.pace}_N{args.N}_seed{args.seed}"
+    path = files.save_answer(name, question | {"warnings": limits | {"cause": CAUSE}} | found)
+    print(f"\nSaved in {path.relative_to(files.DATA_DIR.parent)}")
+
+
+CAUSE = """This shows what goes together with the result, not what causes it. The cars react to the safety cars,
+so a stop on a certain lap may only be the trace of a safety car."""
+
+
+def show_explanation(found, args):
+    chance = found["probability"]
+    print(f"Car {args.car} reaches the target ({args.target}) in {found['reached']} of {found['n']} races:")
+    print(f"{chance['value']:.2%}, with a 95% interval from {chance['low']:.2%} to {chance['high']:.2%}.")
+    print(f"It finishes in {found['finished'] / found['n']:.1%} of all the races", end="")
+    if found["reached"]:
+        print(f" and in {found['finished_reached'] / found['reached']:.1%} of those that reach it", end="")
+    print(".\nThe decisions are only compared among the races where it finishes.")
+    if needed := found["races_needed"]:
+        print(f"\nWARNING: fewer than {explain.ENOUGH} races reach the target. That needs", end=" ")
+        most = f", between {needed['least']} and {needed['most']}" if "most" in needed else ""
+        print(f"about {needed['value']}{most}." if most else f"at least {needed['least']}.")
+    print("Main rivals, those that finish ahead of it most often:", *found["rivals"])
+    if not found["reached"]:
+        return
+    print("\nEach event: how often it happens when the target is reached and in general, their ratio with its")
+    print("95% interval, the races with both, and the difference in points. `~`: not clearly different from")
+    print("chance, or too few races to tell.")
+    events = found["events"][found["events"]["shown"]]
+    for title, some in (
+        ("LUCK", events[~events["decision"]]),
+        ("DECISIONS", events[events["decision"]]),
+    ):
+        some = some[some["enough"]].sort_values("importance", ascending=False, kind="stable")
+        print(f"\n{title}\n{rates_text(some.head(20))}")
+    if len(found["pairs"]):
+        pairs = found["pairs"].assign(event=lambda t: t["event"] + " + " + t["and"])
+        print(f"\nPAIRS, both more frequent with the target\n{rates_text(pairs)}")
+    print(f"\n{CAUSE}\n\nRaces to look at:")
+    for one in found["races"]:
+        print(f"- Race {one['scenario']}, {one['why']}.")
+        print(f"  python main.py story --circuit {args.circuit} --car {args.car}", end="")
+        print(f" --scenario {one['scenario']} --pace {args.pace} --seed {args.seed}")
+
+
+def rates_text(rates):
+    width = rates["event"].str.len().max()
+    text = pd.DataFrame(
+        {
+            "": np.where(rates["clear"], " ", "~"),
+            "event": rates["event"].str.ljust(width),
+            "target": rates["with_target"].map("{:.1%}".format),
+            "general": rates["in_general"].map("{:.1%}".format),
+            "ratio": rates["ratio"].map("{:.2f}".format),
+            "interval": rates["low"].map("{:.2f}".format) + " to " + rates["high"].map("{:.2f}".format),
+            "races": rates["races"],
+            "points": rates["importance"].map("{:.1f}".format),
+        }
+    )
+    return text.to_string(index=False)
+
+
+SIMULATED = "This is a simulated race, not a real one."
+
+
+def run_story(args, parser):
+    if args.scenario < 0:
+        parser.error("--scenario cannot be negative")
+    race = open_question(args, parser)
+    told = tell_race(race, args, args.scenario, args.all)
+    print(f"{SIMULATED} Race {args.scenario}, car {args.car}:\n")
+    for moment in told["moments"]:
+        print(moment["text"])
+    whole = "_all" if args.all else ""
+    name = f"story_{args.circuit}_car{args.car}_race{args.scenario}_{args.pace}_seed{args.seed}{whole}"
+    question = {name: getattr(args, name) for name in ("circuit", "car", "scenario", "pace", "seed")}
+    path = files.save_answer(name, question | {"simulated": True, "note": SIMULATED} | told)
+    print(f"\nSaved in {path.relative_to(files.DATA_DIR.parent)}")
 
 
 def run_stops(circuit, seed):
