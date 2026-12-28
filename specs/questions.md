@@ -1,6 +1,6 @@
 # Questions
 
-Two ways of asking the simulator: what has to happen for a car to reach a target (`explain`), and what if it had followed another plan (`whatif`). They only use what the simulator already gives. The model, the cores, and `configs/` do not change.
+Two ways of asking the simulator: what has to happen for a car to reach a target (`explain`, with `story` to look at one race), and what if it had followed another plan (`whatif`). They only use what the simulator already gives. The model, the cores, and `configs/` do not change.
 
 The answers have the limits of the simulator, which does not beat the two references of M3 (`specs/monte_carlo.md`): they say what happens in the simulated races.
 
@@ -8,7 +8,7 @@ The answers have the limits of the simulator, which does not beat the two refere
 - **Pace, `--pace race` (default) or `--pace before`.** `race` takes `configs/` as it is: the pace the cars had in that race, for hypothetical questions. `before` takes the pace of the races run earlier, as the pitwall does, for predictions; from a lap of the race, it is also corrected with the clean laps already seen. With `race` there is no such correction, because it would count the same laps twice. The screen always says which one is used, and that with both of them the parameters of the circuit come from that same race.
 - **Cars that take part.** With `race`, those without clean laps do not run (11 and 77 in Hungary and Spielberg, 87 in Austin, 18 in Catalunya). With `before`, all 22 do. So the same target is not exactly the same question in both, and the screen says how many cars run.
 - **Target.** `win`, `podium` (3rd or better), `points` (10th or better), or a number: that position **or better**.
-- **Results file.** JSON in `results/questions/` (not in git), with the question, the options, the seed, the pace used, the warnings, and every number shown, plus the detail that does not fit on screen. JSON is in the standard library and any interface can read it. The races themselves are not stored.
+- **Results file.** JSON in `results/questions/` (not in git), with the question, the options, the seed, the pace used, the warnings, and every number shown, plus the detail that does not fit on screen. JSON is in the standard library and any interface can read it. The races themselves are not stored, only the number of each one that reaches the target and, lap by lap, those that are told.
 - **Seed.** `--seed`, 0 by default. The same command gives the same numbers.
 
 ## What has to happen: `explain` (Block 16)
@@ -34,11 +34,15 @@ The answers have the limits of the simulator, which does not beat the two refere
 - **Importance:** the difference between both rates, in percentage points, without its sign. Ordering by the ratio would put very rare events first; ordering by how sure the difference is would depend on the number of races.
 - **Not clearly different from chance:** marked with `~` if the ratio is compatible with 1 after correcting for the number of events looked at (Bonferroni, 5% in total). The events of all the rivals count, not only those shown, so that the mark is the same on screen and in the file. With about 100 events, some 5 would look special by chance. An event with fewer than 10 expected races is also marked, as "too few races". With millions of races even tiny effects are clear, so the importance must be read too.
 
-**Combinations of two.** Only if at least 1,000 races reach the target, and only pairs seen in at least 100 of them. Both events must be clearly more frequent with the target, and come from different groups or different cars, because "first stop on laps 20 to 24" and "2 stops" would say almost the same. The 10 most common are shown, with the same columns.
+**Combinations of two.** Between the events shown: those of the car, the track, and the main rivals. Only if at least 1,000 races reach the target, and only pairs seen in at least 100 of them. Both events must be clearly more frequent with the target, and come from different groups or different cars, because "first stop on laps 20 to 24" and "2 stops" would say almost the same. The 10 most common are shown, with the same columns.
 
 **Too few races.** Below 1,000 races that reach the target there is a warning, with the number needed: 1,000 divided by the probability found, with the range that its interval gives. If none reaches it, only a minimum can be given, and it is said so.
 
 **Memory and time.** Batches of 10,000, of which only the counts are kept: how often each event, and each pair, happens in all the races, in those that reach the target, and in both among those where the car finishes. Memory does not grow with `-N`. Measured on this laptop: drawing and simulating take 0.75 to 0.8 s per 10,000 races, so about 80 s per million, without the counting.
+
+**Races to look at.** The file saves the number of every race that reaches the target, and 5 are shown, each with its reason and the command that tells it. With fewer than 5, all of them.
+- **3 typical ones, by a fixed rule.** Among the first 10,000 that reach the target, each race gets a score. Every event answers a question with one answer per race: the position after lap 1; whether a safety car, or a VSC, starts in each third; whether each main rival retires; the third of the pace of the car and of each main rival; the number of stops, and the laps and the compound of each one. The score of an answer is how often those races give it. It is averaged over the questions of a group (lap 1, track, retirements, pace, decisions), and then over the groups. The 3 highest are taken; if level, the lowest number first.
+- **2 at random,** drawn with the seed among all the others that reach the target.
 
 **Said on screen, always:** "This shows what goes together with the result, not what causes it." With its main reason: the cars react to the safety cars, so a stop on a certain lap may only be the trace of a safety car.
 
@@ -50,7 +54,20 @@ The answers have the limits of the simulator, which does not beat the two refere
 | Q3 | With invented events of known ratio, 1 and 2, the 95% interval holds the true one in 95% of 1,000 repetitions, ± 2.1 points (3 deviations of that proportion) |
 | Q4 | With 100 invented events without any relation, at least one is left unmarked in 5% of the repetitions at most, plus 3 deviations. An event with a planted relation is found |
 | Q5 | The warning and the number of races needed, also when no race reaches the target. The combinations do not appear when there are too few |
-| Q6 | The memory at its peak is the same with 2 batches and with 6. The file is read back with the same numbers |
+| Q6 | The memory at its peak is the same with 2 batches and with 6, apart from the numbers of the races that reach the target, 8 bytes each. The file is read back with the same numbers |
+| Q15 | The race told is the one that `explain` counted: same positions, stops, retirements, and track status, with both paces |
+| Q16 | The positions told are those of the race, lap by lap, with and without `--all` |
+| Q17 | The 5 races follow the rule, worked out by hand in invented races, and do not depend on the size of the batch |
+
+## One race: `story` (Block 16)
+`python main.py story --circuit <circuit> --car <car> --scenario <number> [--all] [--pace race|before] [--seed <seed>]` tells one race in order. It replays it with `monte_carlo.one_race`, as `race --scenario` does: the random numbers depend only on the seed and the scenario, so it is the race that `explain` counted. The number of races and the target do not matter.
+
+- **What it tells:** the start, from the grid to the end of lap 1; every position that the car gains or loses, and to whom; its stops, with the position before and after; the safety cars and VSCs; the stops and retirements of the rivals close to it; and the result.
+- **Why a position changes:** on track, a stop of the car, a stop of the rival, or its retirement. The simulator only knows the order at the end of each lap, so it does not say where on the lap it happened, and two passes that cancel out are not seen.
+- **Close to it:** within 2 positions before that lap, assumption.
+- **`--all`:** also the stops, retirements, and passes on track of all the others.
+- **On screen, always:** "This is a simulated race, not a real one."
+- **Results file:** the moments, as data and as text, and the position, tyre, and stops of every car on each lap. The file of `explain` has the same for its 5 races.
 
 ## What if: `whatif` (Block 17)
 `python main.py whatif --circuit <circuit> --car <car> --from-lap <lap> --plan "20:H,38:M" [--target <target>] [--rivals policy|real] [--track drawn|real] [-N <races>] [--pace race|before] [--seed <seed>]`. `--search` instead of `--plan` tries every plan, and then `--target` is needed. By default, 20,000 races.

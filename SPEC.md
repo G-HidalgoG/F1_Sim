@@ -18,7 +18,7 @@ Default decisions, to be confirmed on approval:
 Workflow files allowed by default (do not flag in audits): `AGENTS.md`, `Rules.md`, `01_Discovery.md`, `02_Change.md`, `templates/`, `agents/`, `RUNLOG.md`, `RUNLOG_ARCHIVE.md`, `check.sh`, `.gitignore`, `README.md`, `.claude/skills/`, `specs/`, and `docs/`.
 
 ```text
-main.py                    # entry point: data, race, calibrate, compare, pitwall, explain, whatif
+main.py                    # entry point: data, race, calibrate, compare, pitwall, explain, story, whatif
 pyproject.toml
 configs/                   # parameters per circuit and grid, in YAML, with their origin
 reports/                   # short results in Markdown
@@ -35,6 +35,7 @@ pitwall/
   policies.py              # single-car table and rivals
   tracking.py              # from race data to state
   explain.py               # what goes together with reaching a target
+  story.py                 # one race told in order
   whatif.py                # plans of a car against the real one
   engines/
     rollout.py             # M0, M1, and M2
@@ -64,11 +65,13 @@ Keep one thin entry point: `main.py`.
 
 `python main.py pitwall --race <circuit> --car <number>` follows the stored race of 2026 of one of the calibrated circuits with one car, and prints one row per lap: position, gaps, tyre and age, track status, the position in which the car would come out if it stopped, the action that M2 recommends, its advantage with its error, the second option, what M2 says with easy traffic, whether both agree, what the team did, and the cars with doubtful data. It says on screen that the parameters of the circuit come from the same race. `--time` is the limit per lap and `--seed`, between 0 and 2^32 - 2, changes the simulations. The decisions are saved in `results/pitwall/`, and `--repeat <lap>` takes one of them again and says whether it gives the same. It needs the stored races.
 
-`python main.py explain --circuit <circuit> --car <car> --target <target>` simulates `-N` races (100,000 by default) from the real grid, and compares those where the car reaches the target (`win`, `podium`, `points`, or a position or better) with all of them: how often each event of luck and each decision happens in both, their ratio with its interval, and the most common pairs. It warns when fewer than 1,000 races reach the target. It says on screen that this shows what goes together with the result, not what causes it.
+`python main.py explain --circuit <circuit> --car <car> --target <target>` simulates `-N` races (100,000 by default) from the real grid, and compares those where the car reaches the target (`win`, `podium`, `points`, or a position or better) with all of them: how often each event of luck and each decision happens in both, their ratio with its interval, and the most common pairs. It warns when fewer than 1,000 races reach the target. It says on screen that this shows what goes together with the result, not what causes it. It saves the numbers of the races that reach the target, and shows 5 of them: the 3 most typical ones, chosen by a fixed rule, and 2 at random, with the reason of each one.
+
+`python main.py story --circuit <circuit> --car <car> --scenario <number>` tells one of those races in order, in short sentences: the start, every position the car gains or loses, to whom and why, its stops, the safety cars and VSCs, the stops and retirements of the rivals close to it, and the result. `--all` tells the whole race. It is the race that `explain` counted if `--seed` and `--pace` are the same. It says on screen that it is a simulated race.
 
 `python main.py whatif --circuit <circuit> --car <car> --from-lap <lap> --plan "20:H,38:M"` compares a plan of the car with what it really did, from the real state at that lap or from the grid, with the same random numbers, in `-N` races (20,000 by default). `--rivals` chooses whether the rivals follow their policy (`policy`) or their real stops (`real`), and `--track` whether the neutralizations are drawn (`drawn`) or those of the race (`real`), with one status per lap for all the cars. By default both are `real` with `--pace race`, and `policy` and `drawn` with `--pace before`. `--search` tries every plan of one or two stops instead, orders them by the probability of the `--target`, and repeats the best 20 with new random numbers. The full search always draws the neutralizations: the real ones are only used for the 20 best plans and for a plan given by hand. The 20 best plans and a plan given by hand are repeated with the easy traffic, and those that depend on the traffic model are marked.
 
-In both, `--pace race` (the default) uses the pace of the race itself and `--pace before` the one known before it, and the screen says which. `--seed` changes the random numbers. The answers are saved as JSON in `results/questions/`. They need the same data as `race` and `pitwall` (`specs/questions.md`).
+In the three, `--pace race` (the default) uses the pace of the race itself and `--pace before` the one known before it, and the screen says which. `--seed` changes the random numbers. The answers are saved as JSON in `results/questions/`. They need the same data as `race` and `pitwall` (`specs/questions.md`).
 
 If the traffic loss of a circuit is zero or negative, the circuit is accepted, but its report and `calibrate`, `race`, `compare`, and `pitwall` say that M2 will add little there. The same commands say the known limits of a circuit: that Catalunya is less reliable, and that in Austin M2 is not shown to beat the base policy.
 
@@ -95,7 +98,8 @@ Specs, one per area. Open only the ones the block asks for:
 | `pitwall/policies.py` | logic | parameters | action table |
 | `pitwall/engines/*` | logic | state, car, model, time, seed | recommendation |
 | `pitwall/tracking.py` | logic | raw tables of a race, moment, car, parameters | state, corrected pace, recommendation with both models of traffic, and position after pitting |
-| `pitwall/explain.py` | logic | race, car, target, N, seed | counts and ratios of the events |
+| `pitwall/explain.py` | logic | race, car, target, N, seed | counts and ratios of the events, and the races to look at |
+| `pitwall/story.py` | logic | every lap of a race, car | the moments of the race, as data and as text |
 | `pitwall/whatif.py` | logic | state, car, plans, rivals, parameters, seed | comparison with the real plan, and plans in order |
 | `pitwall/io/*` | I/O | network or disk | tables and files |
 
@@ -229,11 +233,11 @@ Build one block at a time, in the order they are listed (Block 13 goes between 5
 - **Parallel subtasks (optional):** none
 
 ### Block 16 — What has to happen
-- **Goal:** `explain`: say what goes together with a car reaching a target, with its errors.
+- **Goal:** `explain`: say what goes together with a car reaching a target, with its errors. `story`: tell one of those races.
 - **Depends on:** 11, 15
 - **Context:** `specs/state.md`, `specs/monte_carlo.md`, `specs/questions.md`
-- **Files:** `pitwall/explain.py`, `pitwall/io/files.py`, `main.py`, `tests/test_explain.py`, `reports/questions.md`
-- **Done when:** Q1 to Q6; the report has one example per circuit; and `race` and `pitwall` print the same as before.
+- **Files:** `pitwall/explain.py`, `pitwall/story.py`, `pitwall/io/files.py`, `main.py`, `tests/test_explain.py`, `tests/test_story.py`, `reports/questions.md`
+- **Done when:** Q1 to Q6 and Q15 to Q17; the report has one example per circuit; and `race` and `pitwall` print the same as before.
 - **Parallel subtasks (optional):** none
 
 ### Block 17 — What if
