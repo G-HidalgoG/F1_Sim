@@ -15,8 +15,8 @@ Run on 2026-12-28 with `python main.py explain --circuit <circuit> --car 63 --ta
 
 The first rate is among the races it wins, and the second among all of them. The decisions are compared only among the races where the car finishes.
 
-- **In Austin, a win of car 63 needs luck.** It is almost never won unless the pace drawn for the car is in its fastest third. With `--pace race`, that is how well the pace is known, not a good day.
-- **In Hungary, it needs others to fail:** the retirement of car 1 is 2.21 times more frequent in its wins (2.13 to 2.30).
+- **In Austin, a win of car 63 almost always goes with luck.** It is almost never won unless the pace drawn for the car is in its fastest third. With `--pace race`, that is how well the pace is known, not a good day.
+- **In Hungary, it goes with others failing:** the retirement of car 1 is 2.21 times more frequent in its wins (2.13 to 2.30).
 - **Few decisions weigh as much as the luck.** In Spielberg, none differs by more than 2 points: all the cars follow almost the same plan there.
 - **Catalunya is less reliable**, and it stops too often in the simulator, so its stops say little.
 - **An event can be clearly different and not matter.** With 100,000 races, a ratio of 1.02 is already told from chance. That is why the events go in order of the difference in points.

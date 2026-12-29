@@ -5,7 +5,7 @@ import { ask, choice, el, field, hideTip, named, nameOf, send } from "./lib.js";
 const $ = (id) => document.getElementById(id);
 const DEFAULTS = { target: "win", races: 100000, pace: "race", seed: 0 };
 const remembered = {}; // last options of each tab
-let catalog, tab, options, extra, opened = 0, watching = false;
+let catalog, tab, options, asked, extra, opened = 0, watching = false;
 
 const circuitOf = (calibration) => catalog.circuits.find((one) => one.calibration === calibration);
 
@@ -32,6 +32,7 @@ async function route() {
   all.car = Number(car || latest?.car || circuit.drivers[0].car);
   options = { calibration: all.calibration, car: all.car };
   const needed = Object.fromEntries(tab.options.map((name) => [name, all[name]]));
+  asked = needed;
   extra = Object.fromEntries(Object.entries(given).filter(([name]) => !tab.options.includes(name) && name !== "car"));
   remembered[tab.name] = Object.fromEntries(tab.options.filter((name) => name in DEFAULTS).map((name) => [name, all[name]]));
   write({ ...needed, car: all.car, ...extra }, true);
@@ -155,12 +156,13 @@ async function watch() {
   watching = false;
   $("job").hidden = job.state !== "failed";
   if (job.state === "failed") showJob(el("span", { class: "wrong" }, `It failed. ${job.error}`), el("button", { onclick: () => { $("job").hidden = true; } }, "Close"));
-  if (job.state === "done") route();
+  // Only what is being looked at is opened again: any other result is there when its tab is opened.
+  const mine = job.tab === tab.name || (job.tab === "map" && tab.name === "pitwall");
+  if (job.state === "done" && mine && Object.entries(job.options).every(([name, value]) => String(asked[name]) === String(value))) route();
 }
 const wait = (seconds) => (seconds < 90 ? `${Math.ceil(seconds)} s` : `${Math.round(seconds / 60)} min`);
 
 function clean(on) {
-  extra = { ...extra };
   if (on) extra.clean = 1;
   else delete extra.clean;
   const [, given] = read();

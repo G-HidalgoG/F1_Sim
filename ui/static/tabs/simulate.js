@@ -21,7 +21,7 @@ export default async function open(context) {
     el("header", {}, el("div", {}, el("h2", {}, "Every driver, every position"), el("p", {}, "How often each one finishes there, in %. Choose a row to change the driver.")),
       el("div", { class: "tools" }, scale(cars), saveButton(() => chart.firstElementChild, () => ({ title: `Final positions in ${circuit.circuit}, ${n.toLocaleString("en")} races`, real: false, name: `positions_${options.calibration}` })))),
     chart, el("p", { class: "note" }, "Out: the races where the car retires. Each row adds up to 100% with it, except for rounding. An empty cell is under 0.5%.",
-      leftOut.length ? ` Not in these races, because their pace is not known: ${leftOut.map((one) => nameOf(one, circuit)).join(", ")}.` : "")), context.asOf());
+      leftOut.length ? ` Not in these races, because their pace is not known: ${leftOut.map((one) => nameOf(one, circuit)).join(", ")}. The cars behind them on the grid start one place higher.` : "")), context.asOf());
 }
 
 function controls({ options, change, run, stored, choices }) {

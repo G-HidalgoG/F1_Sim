@@ -149,7 +149,7 @@ def test_u2_the_recommendations_are_those_of_the_terminal(tmp_path, monkeypatch,
         assert mine["advice"]["small"] == (mine["advice"]["second"] in mine["advice"]["close"])
         assert mine["out"] == terminal["after_pitting"] and mine["doubtful"] == terminal["doubtful"]
         for share in mine["chances"].values():
-            assert (np.diff(share) >= 0).all() and share[-1] == 1
+            assert (np.diff(share) >= 0).all() and share[-1] <= 1
         # The objective of the engine, worked out from the shown chances: points, and 0.1 per place.
         size = len(mine["chances"][0])
         value = np.append(monte_carlo.POINTS, np.zeros(size))[:size] + 0.1 * (
@@ -158,7 +158,10 @@ def test_u2_the_recommendations_are_those_of_the_terminal(tmp_path, monkeypatch,
         for action, share in mine["chances"].items():
             if terminal["calibrated"]["blocks"] == rollout.MOST:  # the same races
                 expected = mine["advice"]["values"][action]
-                assert np.diff(share, prepend=0) @ value == pytest.approx(expected, abs=0.01)
+                # The races where it retires are not in the chances, and are worth the last places.
+                low = np.diff(share, prepend=0) @ value
+                assert low - 0.01 <= expected <= low + 0.1 * (size - 1) * (1 - share[-1]) + 0.01
+        assert 0.5 < mine["chances"][0][-1] < 1  # no car is sure to finish
     assert any(terminal["calibrated"]["blocks"] == rollout.MOST for terminal in saved)
     assert found[2]["team"] == 3 and found[1]["team"] == 0
 
@@ -499,6 +502,31 @@ def test_the_race_of_every_circuit_can_be_opened(name):
         assert all(len(race["age"][car]) == len(laps) for car, laps in race["position"].items())
 
 
+def test_a_place_changed_by_entering_the_pits_is_not_a_pass_on_track():
+    """A real car loses time before the line on the lap that ends in the pits, one before its stop."""
+    race = {
+        "laps": 3,
+        "grid": {1: 2, 2: 1},
+        "position": {1: [2, 1, 1], 2: [1, 2, 2]},
+        "compound": {1: ["HARD"] * 3, 2: ["HARD"] * 3},
+        "stops": {1: [], 2: [3]},
+        "retired": {},
+        "track": [0, 0, 0],
+    }
+    assert story.changes(race, 1, 2)[0]["why"] == "track"
+    assert story.changes(race | {"enters": {2: [2]}}, 1, 2)[0]["why"] == "rival stop"
+    for name in catalog.calibrations():
+        if catalog.describe(name) is None:
+            continue
+        table = files.load_lap_table(catalog.race_of(name))
+        entering = set(table.loc[table["pit_entry"] | table["pit_exit"], ["car", "lap"]].itertuples(index=False, name=None))
+        car = catalog.describe(name)["drivers"][5]["car"]
+        for moment in answers.real_race(name, car)["moments"]:
+            for change in moment.get("changes", []):
+                pits = {(change["car"], moment["lap"]), (moment["car"], moment["lap"])} & entering
+                assert change["why"] != "track" or not pits
+
+
 def test_the_real_race_is_the_one_stored():
     found = answers.real_race(AUSTIN, CAR)
     race, table = found["race"], files.load_lap_table(AUSTIN)
@@ -567,7 +595,7 @@ for (let i = 0; i < 60; i++) {
   const known = decisions.filter((one) => one.at <= now).map((one) => (starts[one.lap - 1] <= now ? one : { ...one, team: 2 }));
   const whole = momentAt({ race, decisions, car: 63, starts }, now), running = starts.findLastIndex((second) => second <= now);
   cut.compound[63][running] = race.compound[63][running]; // the tyres are seen when the lap starts
-  cut.age[63][0] = race.age[63][0];
+  cut.age[63][running] = race.age[63][running]; // and with them, the laps they had
   if (race.stops[63].includes(running + 1)) cut.stops[63].push(running + 1);
   const less = momentAt({ race: cut, decisions: known, car: 63, starts: starts.map((second) => (second <= now ? second : 1e9)) }, now);
   if (whole.one && !whole.known) whole.one = less.one = null; // what the team did is in it, but `known` hides it
@@ -576,6 +604,7 @@ for (let i = 0; i < 60; i++) {
   const lap = starts.findLastIndex((second) => second <= now) + 1;
   assert.strictEqual(whole.stops.length, race.stops[63].filter((one) => one <= lap).length);
   assert.strictEqual(whole.tyre.compound, race.compound[63][lap - 1]);
+  if (!whole.finished) assert.strictEqual(whole.tyre.age, race.age[63][lap - 1] - 1);
   for (const moment of toldUntil(race, moments, 63, now)) {
     assert(moment.lap <= leader);
     const last = [...moment.text.matchAll(/[Ll]aps? (\\d+)(?: to (\\d+))?/g)].map((m) => Number(m[2] || m[1]));

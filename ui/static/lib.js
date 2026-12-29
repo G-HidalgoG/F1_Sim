@@ -109,7 +109,7 @@ export function countUp(node, words) {
 
 // Targets are the same everywhere: a name or a position.
 export const TARGETS = [["win", "Win"], ["podium", "Podium"], ["points", "Points"],
-  ...Array.from({ length: 20 }, (_, i) => [i + 2, `${ordinal(i + 2)} or better`])];
+  ...Array.from({ length: 21 }, (_, i) => [i + 2, `${ordinal(i + 2)} or better`])];
 export const positionOf = (target) => ({ win: 1, podium: 3, points: 10 })[target] || Number(target);
 
 // A saved image cannot use the fonts of the page: it takes them inside.

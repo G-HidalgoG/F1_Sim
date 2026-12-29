@@ -75,7 +75,7 @@ def changes(race: dict, car: int, lap: int) -> list[dict]:
         is_ahead = race["position"][other][lap - 1] < now
         if was_ahead == is_ahead:
             continue
-        own, its = (lap in race["stops"][one] for one in (car, other))
+        own, its = (_stopping(race, one, lap) for one in (car, other))
         if race["retired"].get(other) == lap and was_ahead:
             why = "retirement"  # in a real race, it can also get ahead on its last lap
         elif lap == 1:
@@ -86,6 +86,12 @@ def changes(race: dict, car: int, lap: int) -> list[dict]:
             )
         found.append({"car": other, "gained": was_ahead, "why": why})
     return found
+
+
+def _stopping(race, car, lap):
+    """Whether a stop costs time to the car on that lap. In a real race, it already does before the line, on
+    the lap that enters the pits: `enters`, which a simulated race does not have."""
+    return lap in race["stops"][car] or lap in race.get("enters", {}).get(car, ())
 
 
 # Each part of the race

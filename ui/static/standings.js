@@ -23,13 +23,13 @@ export function standings({ race, car, circuit, gapOf, onpick, ages = false, fol
   }
 
   // What appears when the row is chosen.
-  function details(one, shown) {
+  function details(one, shown, age) {
     const lap = shown.done[one], stops = shown.stops[one], place = shown.position[one][lap - 1], won = race.grid[one] - place;
     return el("dl", {},
       el("dt", {}, "Started"), el("dd", {}, ordinal(race.grid[one])),
       el("dt", {}, "Places"), el("dd", { class: won > 0 ? "gain" : won < 0 ? "loss" : null }, won > 0 ? `▲ ${won}` : won < 0 ? `▼ ${-won}` : "0"),
       el("dt", {}, "Stops"), el("dd", {}, stops.length ? stops.map((stop) => el("span", { class: "stop" }, `lap ${stop}`, tyre(shown.compound[one][stop - 1]))) : "none"),
-      el("dt", {}, "Laps on these tyres"), el("dd", {}, lap - (stops.at(-1) || 0)));
+      el("dt", {}, "Laps on these tyres"), el("dd", {}, age ?? (stops.length ? lap - stops.at(-1) + 1 : lap)));
   }
 
   return {
@@ -45,7 +45,7 @@ export function standings({ race, car, circuit, gapOf, onpick, ages = false, fol
         button.setAttribute("aria-expanded", one === marked);
         row.classList.toggle("gone", isOut);
         row.querySelector("dl")?.remove();
-        if (one === marked && lap) row.append(details(one, shown));
+        if (one === marked && lap) row.append(details(one, shown, ages ? fitted.age : null));
         if (host.children[i] !== row) host.insertBefore(row, host.children[i] || null);
       });
       if (follow) keep(rows.get(car));

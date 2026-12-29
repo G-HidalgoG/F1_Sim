@@ -301,7 +301,7 @@ export function player({ steps, last, value, speeds, speed, label, onmove }) {
     if (!host.isConnected) return document.removeEventListener("keydown", key);
     if (event.target.matches("select, input:not([type=range]), textarea") || event.ctrlKey || event.metaKey || event.altKey) return;
     const act = { " ": () => toggle(), ArrowRight: () => lap(1), ArrowLeft: () => lap(-1) }[event.key];
-    if (act && !(event.key === " " && event.target.matches("button"))) { event.preventDefault(); act(); }
+    if (act && !(event.key === " " && event.target.matches("button, summary, a, input[type=checkbox]"))) { event.preventDefault(); act(); }
   }
   document.addEventListener("keydown", key);
   const host = el("div", { class: "player", role: "group", "aria-label": "Player" }, button,

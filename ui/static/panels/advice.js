@@ -13,7 +13,8 @@ export default function (context) {
   function show({ one, out, finished, lap, known, place, later }) {
     panel.rename(one && !finished && !out ? `Advice for lap ${one.lap}` : "Advice");
     if (out) return body.replaceChildren(words("Out of the race", `${driver} is out after ${race.position[car].length} laps.`));
-    if (finished) return body.replaceChildren(words(`Finished ${ordinal(place)}`, `${driver} started ${ordinal(race.grid[car])}.`));
+    if (finished) return body.replaceChildren(words(`Finished ${ordinal(race.result[car] ?? place)}`,
+      `${race.result[car] !== place ? `He crossed the line ${ordinal(place)}: this is the official result. ` : ""}${driver} started ${ordinal(race.grid[car])}.`));
     if (!decisions.length) {
       return body.replaceChildren(words("Not calculated yet", "It takes about a second per lap."),
         el("button", { type: "button", class: "main", onclick: () => run() }, `Calculate the advice for ${driver}`));
@@ -32,7 +33,7 @@ export default function (context) {
           el("p", { class: "facts" }, `± ${error.toFixed(2)} points over`, el("br"), el("b", {}, lower(second)), small ? [el("br"), el("b", { class: "sign" }, "Too close to choose")] : null)),
       el("div", { class: "team" }, el("p", { class: "facts" }, "The team"), el("p", { class: "did" }, known ? teamDid(one) : "Not known yet")),
       el("p", { class: "holds" }, holds(one), doubtful.length ? ` Estimated places: ${doubtful.join(", ")}.` : null,
-        enough ? null : el("span", { class: "more" }, " It needed more simulated races than it may use, so it is less sure than usual.")),
+        enough ? null : [el("b", { title: "It needed more simulated races than it may use" }, " Less sure than usual."), el("span", { class: "more" }, " It needed more simulated races than it may use.")]),
     ];
   }
   return panel;

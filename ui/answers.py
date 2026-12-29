@@ -172,21 +172,23 @@ def _told(advice):
 
 def _chances(told, car):
     """For each action, the chance of finishing in each position or better, in the scenarios that the
-    engine drew. It is only shown: it does not change the recommendation."""
+    engine drew. A race where the car retires counts for none, although the simulator gives it one of the
+    last positions. It is only shown: it does not change the recommendation."""
     actions = np.flatnonzero(~np.isnan(told.advice.calibrated.values))
     size = told.tracked.state.H.shape[1]
 
     def every_position(result, of_car):
-        found.append(np.bincount(result.position[:, of_car], minlength=size + 1)[1:])
-        return np.zeros(len(result.position))
+        place = np.where(result.finished[:, of_car], result.position[:, of_car], 0)
+        found.append(np.bincount(place, minlength=size + 1))
+        return np.zeros(len(place))
 
     found = []
     for first in range(0, rollout.MOST, rollout.FIRST):
         rollout.block_means(
             told.tracked.state, car, actions, told.model, told.seed, every_position, first
         )
-    tally = np.array(found).reshape(-1, len(actions), size).sum(axis=0)
-    shares = tally.cumsum(axis=1) / tally.sum(axis=1, keepdims=True)
+    tally = np.array(found).reshape(-1, len(actions), size + 1).sum(axis=0)
+    shares = tally[:, 1:].cumsum(axis=1) / tally.sum(axis=1, keepdims=True)
     return {int(action): share.round(4).tolist() for action, share in zip(actions, shares)}
 
 
@@ -205,7 +207,8 @@ def _zero(raw, table):
 def real_race(name: str, car: int) -> dict:
     """A stored race in the form of `story.picture`, with the second in which each car ended each lap,
     and its moments for a car. A car counts as out 90 s after it was last heard, as in the pitwall. `age`
-    are the laps of its tyres at the end of each lap, and `neutral` the safety cars and VSCs, in seconds."""
+    are the laps of its tyres at the end of each lap, `neutral` the safety cars and VSCs, in seconds,
+    `enters` the laps that end in the pits, and `result` the official positions."""
     race = catalog.race_of(name)
     raw, table = files.load_raw(race), files.load_lap_table(race)
     laps = int(raw["results"]["laps"].max())
@@ -229,6 +232,11 @@ def real_race(name: str, car: int) -> dict:
     grid = calibration.starting_places(races.load_grid(race)[0])
     drawn = story.picture(rows.sort_values(["lap", "position"]), grid)
     drawn["crossed"] = {int(c): mine["H"].round(3).tolist() for c, mine in table.groupby("car")}
+    drawn["enters"] = {
+        int(c): mine.loc[mine["pit_entry"], "lap"].tolist() for c, mine in table.groupby("car")
+    }
+    official = raw["results"].set_index("driver_number")["position"]
+    drawn["result"] = {int(c): int(place) for c, place in official.items() if pd.notna(place)}
     drawn["age"] = {
         int(c): [None if pd.isna(age) else int(age) + 1 for age in mine["tyre_age"]]
         for c, mine in table.groupby("car")

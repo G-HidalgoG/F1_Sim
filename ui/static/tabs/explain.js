@@ -57,10 +57,13 @@ function theAnswer({ sentences, reached, n }, { says, driver, options }) {
     : el("div", { class: "panel words" }, (found ? [second] : sentences).map((words) => el("p", {}, says(words)))));
 }
 
-function warnings({ races_needed: needed, reached, left_out: leftOut }, { says }) {
+function warnings({ races_needed: needed, reached, finished_reached: ran, left_out: leftOut }, { says }) {
   const told = [];
-  if (needed) told.push(`Only ${reached.toLocaleString("en")} races reach the target, so small differences are not seen. At least 1,000 need about ${(needed.value || needed.least).toLocaleString("en")} races.`);
-  if (leftOut.length) told.push(`Not in these races, because their pace is not known: ${leftOut.map((car) => says(`car ${car}`)).join(", ")}.`);
+  if (needed && !reached) told.push(`At least ${needed.least.toLocaleString("en")} races are needed for 1,000 of them to reach the target, and maybe many more.`);
+  else if (needed) told.push(`Only ${reached.toLocaleString("en")} races reach the target, so small differences are not seen. At least 1,000 need about ${needed.value.toLocaleString("en")} races.`);
+  // The simulator puts the cars that retire in the last positions, and the target counts them.
+  if (ran < reached) told.push(`In ${(reached - ran).toLocaleString("en")} of the ${reached.toLocaleString("en")} races that reach the target he retires: the simulator puts the cars that are out in the last positions.`);
+  if (leftOut.length) told.push(`Not in these races, because their pace is not known: ${leftOut.map((car) => says(`car ${car}`)).join(", ")}. The cars behind them on the grid start one place higher.`);
   return told.length ? el("p", { class: "note" }, told.join(" ")) : null;
 }
 

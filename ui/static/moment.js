@@ -15,6 +15,9 @@ export function gapAt(race, car, lap) {
   return race.crossed[car][lap - 1] - first;
 }
 
+// The laps that a set had before a lap, from those at its end. It can be a used one.
+const laps = (after) => (after === null ? null : after - 1);
+
 // `later` is the switch that shows what comes later: it only adds what the team did.
 export function momentAt({ race, decisions, car, starts }, now, later = false) {
   const shown = visible(race, now), done = shown.done[car], out = shown.out.includes(car);
@@ -32,8 +35,8 @@ export function momentAt({ race, decisions, car, starts }, now, later = false) {
     stopped: fitted && one?.lap === done + 1, // and the next advice has not come
     known: started || (Boolean(one) && later),
     // A stop is seen when the lap starts, before that lap ends. On the grid, the tyres can be seen.
-    tyre: fitted ? { compound: race.compound[car][done], age: 0 } : done
-      ? { compound: shown.compound[car][done - 1], age: shown.age[car][done - 1] } : { compound: race.compound[car][0], age: race.age[car][0] - 1 },
+    tyre: fitted ? { compound: race.compound[car][done], age: laps(race.age[car][done]) } : done
+      ? { compound: shown.compound[car][done - 1], age: shown.age[car][done - 1] } : { compound: race.compound[car][0], age: laps(race.age[car][0]) },
     stops: shown.stops[car].concat(fitted ? [done + 1] : []),
   };
 }

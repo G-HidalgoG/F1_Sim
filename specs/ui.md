@@ -79,21 +79,23 @@ A pit wall at night: a dark ground with depth, thin lines, and one light, that o
 - **It fills the window.** From 660 pixels of height, the page does not scroll: the standings scroll inside their panel, and keep the chosen driver in sight unless the user has just moved them. When the rows of the chart are too low for the names, only those of the chosen drivers are written.
 - **Each panel is one file** in `ui/static/panels/`, which knows nothing of the others: a name, a title, an element, and a function that draws a moment. `tabs/pitwall.js` has the list of columns, and changing it adds, removes, or moves a panel. `board.js` puts the frames and the button that enlarges one, which stays in the address. `moment.js` says what is known at a moment, and the panels draw only that.
 - **Advice.** The points it gains over the next option, with the error of the simulation. "Too close to choose" is the `~` of the terminal: a gain below 0.1 points or below twice its error. In Options, every other option is compared with the advice by the same rule.
-- **Options.** The first target is the place where the driver started, or better. The points are those of the engine: the championship ones and 0.1 for each place. The bar is the chance, from 0 to 100%.
+- **Options.** The first target is the place where the driver started, or better. The points are those of the engine: the championship ones and 0.1 for each place. The bar is the chance, from 0 to 100%, and a race where the driver retires counts for none. "Best" is only written on the advised option.
 - **If it stops now** is the answer of the last advice, with the lap it is for. When the driver has just stopped, there is none until the next advice.
 - **Tyres.** A stop is seen when its lap starts, and not when it ends. The standings do the same with the chosen driver; the others are as they crossed their last line.
+- **At the end,** the place is the official one, with that on the road if it is another.
+- **Passes.** The arrows of the chart are for places changed on track. In a real race, a car that enters the pits already loses time before the line, one lap before its stop is marked, so that lap also counts as a stop.
 - **Track status** is that of the messages of race control at that second. In the chart it goes by laps.
 - **Left out:** the text of the race, which was at the right of the old arrangement.
 
 ## Tabs
 Each one starts with a line that says what it answers.
-- **What has to happen.** Circuit, driver, target, and number of races. The probability as a big number, and what stands out; the events by importance, luck and decisions apart, each with how often it happens with the target and in general; and the 5 stories. A story opens in the race view, with the standings on each lap and its text.
+- **What has to happen.** Circuit, driver, target, and number of races. The probability as a big number, and what stands out; the events by importance, luck and decisions apart, each with how often it happens with the target and in general; and the 5 stories. If races where the driver retires reach the target, which happens with the last positions, it says how many. A story opens in the race view, with the standings on each lap and its text.
 - **Simulate.** Races and seed. For the chosen driver, the chance of winning, the most likely finish, and the chance of points. The probability of each position for each driver as a heat map, with wins, podiums, points, finishes, and stops. Choosing a row changes the driver.
   - **The retirements are apart, in "Out".** The simulator puts them in the last positions, and so does the table of the terminal. Here the positions only count the races where the car finishes, in the same races with the same seed, so each row adds up to 100% with "Out". "Points" is also counted without them.
 - **Pitwall.** A real race in the race view and on a map, with play, speed, and a slider, in the panels described above. It has no line that says what it answers, for lack of room.
   - **Nothing after the current moment is shown** unless a switch, off by default, says so. The lines stop at the last line each car had crossed, the decision is the last one taken, and what the team did appears once that lap starts. The switch only adds the rest of the chart and what the team did.
   - The recommendations come from the same function as in the terminal, `tracking.follow`, with the same seed. The terminal gives M2 5 s per lap; here it has 60, so a busy computer does not cut it. With the computer free, both are the same.
-  - The chance of a target is that of the final positions after each action, in the same scenarios that the engine drew. It does not change what it recommends.
+  - The chance of a target is that of the final positions after each action, in the same scenarios that the engine drew, only where the driver finishes. It does not change what it recommends.
   - The map uses the positions of the cars published by OpenF1, downloaded once per race, one car every 3 seconds.
 
 ## Structure
