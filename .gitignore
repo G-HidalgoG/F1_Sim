@@ -28,3 +28,6 @@ results/
 
 # Personal Claude Code settings
 .claude/settings.local.json
+
+# Diario personal
+diario/
