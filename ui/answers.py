@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 from pitwall import calibration, explain, monte_carlo, story, tracking
+from pitwall.core_numba import simulate as run_races
 from pitwall.engines import rollout
 from pitwall.io import files, openf1_source, races
 from pitwall.state import GREEN, SAFETY_CAR, VSC, positions
@@ -83,16 +84,34 @@ def percent(share: float) -> str:
 
 
 def simulate(options, progress):
+    """The table of `race`, with the positions of the races where each car finishes. Those where it retires
+    are in `out`: the simulator puts them in the last positions."""
     race, left_out = _question(options)
-    n, cars = options["races"], list(race.config["lap_time"]["base"]["cars"])
+    n, seed, cars = options["races"], options["seed"], list(race.config["lap_time"]["base"]["cars"])
+    counts, placed = None, 0
     progress(0, n)
-    counts = monte_carlo.count_races(race, options["seed"], n, lambda done: progress(done, n))
+    for first in range(0, n, monte_carlo.BATCH):
+        scenarios = np.arange(first, min(first + monte_carlo.BATCH, n))
+        start = monte_carlo.set_up(race, seed, scenarios)
+        some = monte_carlo.count(*start, seed, scenarios)
+        counts = some if counts is None else counts + some
+        placed = placed + _placed(run_races(*start, seed, scenarios))
+        progress(counts.n, n)
+    if (placed.sum(axis=1) != counts.finished).any():
+        raise RuntimeError("the races counted apart are not the same races")
     table = monte_carlo.summary(counts, cars)
-    scored = counts.position[:, : len(monte_carlo.POINTS)].sum(axis=1) / n
+    scored = placed[:, : len(monte_carlo.POINTS)].sum(axis=1) / n
     table = table.assign(car=cars, grid=race.places.loc[cars].to_numpy(), in_points=scored)
-    table["positions"] = (counts.position / n).tolist()
+    table["positions"], table["out"] = (placed / n).tolist(), 1 - counts.finished / n
     order = table.sort_values("position", kind="stable").drop(columns=["finish_low", "finish_high"])
     return {"n": n, "cars": order, "left_out": left_out}
+
+
+def _placed(result):
+    """(C, C): races that each car finishes in each position."""
+    size = result.position.shape[1]
+    ends = [(result.position[:, car], result.finished[:, car] == 1) for car in range(size)]
+    return np.array([np.bincount(place[ran], minlength=size + 1)[1:] for place, ran in ends])
 
 
 # Pitwall
@@ -139,11 +158,16 @@ def _decision(told, cars, number):
 
 
 def _told(advice):
-    """A recommendation, with what it gains over the second option. `small`: too little to count."""
+    """A recommendation, with what it gains over the second option. `small`: too little to count. `close`
+    are all the other actions for which that is so, by the same rule."""
     other, gain, error = tracking.second_option(advice)
     small = other is None or gain <= max(rollout.SMALLEST, 2 * error)
+    gains = advice.values[advice.action] - advice.values
+    errors = np.hypot(advice.errors[advice.action], advice.errors)
+    near = gains <= np.maximum(rollout.SMALLEST, 2 * errors)  # false if it was not simulated
+    close = [int(action) for action in np.flatnonzero(near) if action != advice.action]
     found = {"action": advice.action, "second": other, "gain": gain, "error": error, "small": small}
-    return found | {"values": advice.values, "enough": advice.enough, "old": advice.past_oldest}
+    return found | {"close": close, "values": advice.values, "enough": advice.enough, "old": advice.past_oldest}
 
 
 def _chances(told, car):
@@ -180,7 +204,8 @@ def _zero(raw, table):
 
 def real_race(name: str, car: int) -> dict:
     """A stored race in the form of `story.picture`, with the second in which each car ended each lap,
-    and its moments for a car. A car counts as out 90 s after it was last heard, as in the pitwall."""
+    and its moments for a car. A car counts as out 90 s after it was last heard, as in the pitwall. `age`
+    are the laps of its tyres at the end of each lap, and `neutral` the safety cars and VSCs, in seconds."""
     race = catalog.race_of(name)
     raw, table = files.load_raw(race), files.load_lap_table(race)
     laps = int(raw["results"]["laps"].max())
@@ -204,7 +229,20 @@ def real_race(name: str, car: int) -> dict:
     grid = calibration.starting_places(races.load_grid(race)[0])
     drawn = story.picture(rows.sort_values(["lap", "position"]), grid)
     drawn["crossed"] = {int(c): mine["H"].round(3).tolist() for c, mine in table.groupby("car")}
+    drawn["age"] = {
+        int(c): [None if pd.isna(age) else int(age) + 1 for age in mine["tyre_age"]]
+        for c, mine in table.groupby("car")
+    }
     zero, heard = _zero(raw, table), tracking.last_heard(raw)
+    drawn["neutral"] = [
+        {
+            "status": kinds[one.status],
+            "from": (one.start - zero).total_seconds(),
+            "to": None if pd.isna(one.end) else (one.end - zero).total_seconds(),
+        }
+        for one in calibration.track_intervals(raw["race_control"]).itertuples()
+        if one.status in kinds
+    ]
     drawn["out_at"] = {
         c: (heard[c] - zero).total_seconds() + tracking.SILENCE_S for c in drawn["retired"]
     }

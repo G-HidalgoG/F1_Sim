@@ -41,10 +41,19 @@
   --safety-car: #b47cff;
   --vsc: #7d8cff;
 
+  /* Places won and lost, always with their arrow */
+  --gain: #45f5a1;
+  --loss: #ff7ac6;
+
+  /* The most likely cell of a heat map: the others are the same colour, fainter */
+  --heat: #8fc4f2;
+
   /* Letters */
   --wide: "Anybody", "Martian Mono", "Arial Black", sans-serif;
   --mono: "Martian Mono", ui-monospace, monospace;
-  --t10: 10px; --t11: 11px; --t12: 12px; --t14: 14px; --t16: 16px; --t20: 20px; --t28: 28px; --t36: 36px; --t72: 72px;
+  --t10: 10px; --t11: 11px; --t12: 12px; --t14: 14px; --t16: 16px; --t20: 20px; --t28: 28px; --t36: 36px; --t48: 48px; --t72: 72px;
+
+  --shadow: 0 14px 34px rgb(0 0 0 / 0.6);
 
   /* Spaces, corners, heights */
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s8: 32px; --s12: 48px;
@@ -171,7 +180,7 @@ input[type=range]:hover::-webkit-slider-thumb { transform: scale(1.2); }
 .row-button[aria-expanded=true] { background: var(--raised); border-color: var(--edge); }
 
 /* Tooltip */
-.tip { position: fixed; z-index: 20; top: 0; left: 0; max-width: 320px; padding: var(--s3); pointer-events: none; color: var(--ink); background: rgb(12 21 32 / 0.95); border: 1px solid var(--line); border-radius: var(--r2); box-shadow: 0 14px 34px rgb(0 0 0 / 0.6); opacity: 0; transition: opacity 90ms linear; }
+.tip { position: fixed; z-index: 20; top: 0; left: 0; max-width: 320px; padding: var(--s3); pointer-events: none; color: var(--ink); background: rgb(12 21 32 / 0.95); border: 1px solid var(--line); border-radius: var(--r2); box-shadow: var(--shadow); opacity: 0; transition: opacity 90ms linear; }
 .tip.on { opacity: 1; }
 .tip strong { display: block; font: 700 var(--t14)/1.2 var(--wide); font-stretch: 125%; margin-bottom: 6px; }
 .tip dl { display: grid; grid-template-columns: auto auto; gap: 3px var(--s4); margin: 0; font: 450 var(--t11)/1.5 var(--mono); font-stretch: 75%; }

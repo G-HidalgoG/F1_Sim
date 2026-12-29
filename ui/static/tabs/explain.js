@@ -5,6 +5,7 @@ import { standings } from "../standings.js";
 
 const FEW = 8;
 const REACH = { win: "win", podium: "finish on the podium", points: "finish in the points" };
+const GOAL = { win: "winning", podium: "a podium", points: "scoring points" };
 
 export default async function open(context) {
   const { view, stored, options, driver, circuit, notice, tab } = context;
@@ -50,7 +51,7 @@ function theAnswer({ sentences, reached, n }, { says, driver, options }) {
     el("p", { class: "facts" }, "95% interval ", el("b", {}, `${found[2]} to ${found[3]}`), el("br"),
       el("b", {}, reached.toLocaleString("en")), ` of ${n.toLocaleString("en")} races, from `, el("b", {}, found[4]), " on the grid"));
   const cards = stands.map(([, kind, event, share, all]) => el("div", { class: "panel stands" },
-    el("p", { class: "label" }, kind === "luck" ? "Stands out in luck" : "Stands out in decisions"), el("h3", {}, says(event)),
+    el("p", { class: "label" }, `${kind === "luck" ? "Luck" : "Decision"} that goes with ${GOAL[options.target] || `finishing ${ordinal(Number(options.target))} or better`}`), el("h3", {}, says(event)),
     el("div", {}, el("p", { class: "number" }, share), el("p", { class: "against" }, "of the races that reach it, against ", el("b", {}, all), " of all"))));
   return el("div", { class: "answer-row" }, chance, cards.length ? cards
     : el("div", { class: "panel words" }, (found ? [second] : sentences).map((words) => el("p", {}, says(words)))));
@@ -90,10 +91,10 @@ function eventChart(some, says, title) {
   const host = el("div", { class: "chart" }), chart = draw("svg", { role: "img", "aria-label": `${title}: events by importance` });
   host.append(chart);
   function redraw() {
-    const width = Math.max(420, host.clientWidth), left = 262, right = 136, row = 34, top = 38, x = (share) => left + share * (width - left - right);
+    const width = Math.max(420, host.clientWidth), left = 284, right = 136, row = 34, top = 38, x = (share) => left + share * (width - left - right);
     const end = top + some.length * row, small = { fill: COLORS.quiet, "font-size": 10 };
     const rows = some.map((event, i) => {
-      const y = top + (i + 0.5) * row, name = says(event.event).replace(" in the ", ", ").replace(" third of its pace", " third of pace");
+      const y = top + (i + 0.5) * row, name = says(event.event).replace(" in the ", ", ");
       const ink = event.clear ? COLORS.ink : COLORS.line, quiet = event.clear ? COLORS.quiet : COLORS.line, colour = event.clear ? COLORS.driver : COLORS.line;
       const tip = (moved) => showTip(moved, name, [["Target reached", percent(event.with_target)], ["In general", percent(event.in_general)], ["Ratio", event.ratio.toFixed(2)],
         ["95% interval", `${event.low.toFixed(2)} to ${event.high.toFixed(2)}`], ["Races with both", event.races.toLocaleString("en")], event.clear ? null : ["", "Not clearly different"]]);

@@ -37,7 +37,7 @@ def _describe(name, race, _changed):
     loss = config["traffic"]["loss"]["value"]
     limits = [files.load_known_limits().get(race), ORIGINS.format(year=year)]
     if loss <= 0:
-        limits.append("Its data show no cost of following another car, so M2 will add little here.")
+        limits.append("Its data show no cost of following another car, so the advice will add little here.")
     drivers = [
         {
             "car": int(row.driver_number),
@@ -53,8 +53,14 @@ def _describe(name, race, _changed):
         "circuit": f"{circuit.replace('_', ' ').title()} {year}",
         "laps": int(results["laps"].max()),
         "drivers": sorted(drivers, key=lambda one: one["grid"] or len(drivers)),
-        "limits": [" ".join(text.split()) for text in limits if text],
+        "limits": [in_plain_words(text) for text in limits if text],
     }
+
+
+def in_plain_words(text: str) -> str:
+    """The limits are written for the terminal, which uses the names of the engine and of its reference."""
+    text = " ".join(text.split())
+    return text.replace("M2", "the advice").replace("the base policy", "the simple plan")
 
 
 def last_name(driver_id: str) -> str:

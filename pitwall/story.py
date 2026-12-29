@@ -76,8 +76,8 @@ def changes(race: dict, car: int, lap: int) -> list[dict]:
         if was_ahead == is_ahead:
             continue
         own, its = (lap in race["stops"][one] for one in (car, other))
-        if race["retired"].get(other) == lap:
-            why = "retirement"
+        if race["retired"].get(other) == lap and was_ahead:
+            why = "retirement"  # in a real race, it can also get ahead on its last lap
         elif lap == 1:
             why = "start"
         else:

@@ -70,6 +70,7 @@ async function open(turn, circuit, needed) {
       run: (given = needed, which = tab.name) => run(which, given),
       notice: (real) => notice(circuit, real),
       choices: (groups, words, submit) => choices(groups, words, submit),
+      bar: (...parts) => $("options").append(...parts),
       asOf: () => asOf(stored, needed),
     });
   } catch (error) {
@@ -81,10 +82,11 @@ async function open(turn, circuit, needed) {
 // What a result was made with, and whether that has changed since then.
 function asOf(stored, needed) {
   if (!stored?.answer) return null;
-  const made = `Calculated ${stored.made.replace("T", " at ")} with ${stored.options.calibration}.yaml (${stored.fingerprint.config}) and code ${stored.fingerprint.code}.`;
-  if (!stored.changed.length) return el("p", { class: "made" }, made);
+  const made = `Calculated on ${stored.made.replace("T", " at ")}.`;
+  const title = `Calibration ${stored.options.calibration} (${stored.fingerprint.config}), code ${stored.fingerprint.code}`;
+  if (!stored.changed.length) return el("p", { class: "made", title }, made);
   const what = stored.changed.map((part) => ({ config: "the calibration", code: "the code" })[part]).join(" and ");
-  return el("p", { class: "made old" }, `Out of date: ${what} changed after this. `,
+  return el("p", { class: "made old", title }, `Out of date: ${what} changed after this. `,
     el("button", { onclick: () => run(tab.name, needed) }, "Calculate again"), ` ${made}`);
 }
 
@@ -115,8 +117,9 @@ function tabChange(name, values) {
 }
 
 function notice(circuit, real) {
+  document.body.dataset.tab = tab.name;
   $("status").replaceChildren(el("span", { class: real ? "light real" : "light" }), real ? "Real race" : "Simulated");
-  const engine = circuit.limits.some((limit) => limit.includes("M2")) ? " M2 is the engine that gives the advice, and the base policy is the best plan for a car alone on track." : "";
+  const engine = circuit.limits.some((limit) => limit.includes("the simple plan")) ? " The simple plan is the best one for a car alone on track." : "";
   const words = circuit.limits.join(" ") + engine;
   $("limits").hidden = !words;
   $("limits").replaceChildren(el("summary", {}, el("span", { class: "tag" }, "Known limits"), el("span", { class: "words" }, words)));
@@ -169,7 +172,7 @@ function clean(on) {
 }
 
 $("clean").addEventListener("click", () => clean(true));
-document.addEventListener("keydown", (event) => { if (event.key === "Escape") clean(false); });
+document.addEventListener("keydown", (event) => { if (event.key === "Escape") { clean(false); $("limits").open = false; } });
 window.addEventListener("hashchange", route);
 
 catalog = await ask("catalog");

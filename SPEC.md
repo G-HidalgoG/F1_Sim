@@ -57,7 +57,7 @@ ui/                        # visual interface: it imports from pitwall/, never t
   gaps.py                  # gaps of a simulated race, read from the simulator
   jobs.py                  # one calculation at a time
   store.py                 # results, with the fingerprint of the config and the code
-  static/                  # page: style.css is the whole look, page.css the layout, tabs/ one file per tab
+  static/                  # page: style.css is the whole look, page.css the layout, tabs/ one file per tab, panels/ one per panel of the pitwall
   fonts/                   # two open fonts, with their licenses
 tests/                     # test_<module>.py, and test_environment.py
 ```

@@ -4,10 +4,10 @@
 const styles = typeof document === "undefined" ? null : getComputedStyle(document.documentElement);
 const token = (name) => styles?.getPropertyValue(`--${name}`).trim();
 export const COLORS = Object.fromEntries(["ground", "surface", "raised", "rule", "edge", "line", "quiet", "ink", "green", "driver", "cyan",
-  "on-accent", "safety-car", "vsc"].map((name) => [name, token(name)]).concat(["SOFT", "MEDIUM", "HARD", "UNKNOWN"].map((name) => [name, token(name.toLowerCase())])));
+  "on-accent", "safety-car", "vsc", "gain", "loss", "heat"].map((name) => [name, token(name)]).concat(["SOFT", "MEDIUM", "HARD", "UNKNOWN"].map((name) => [name, token(name.toLowerCase())])));
 export const FONT = token("mono"), TITLES = token("wide");
 export const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-export const ACTIONS = ["Continue", "Pit for softs", "Pit for mediums", "Pit for hards"];
+export const ACTIONS = ["Continue", "Stop for softs", "Stop for mediums", "Stop for hards"];
 export const FITS = [null, "SOFT", "MEDIUM", "HARD"];
 export const SOURCES = "Data: OpenF1 and Jolpica F1 (CC BY-NC-SA 4.0). Unofficial project.";
 const SVG = "http://www.w3.org/2000/svg";
@@ -40,7 +40,8 @@ export const signed = (value) => (value === null ? "" : `${value.toFixed(2).star
 // "car 63" becomes the name of the driver. The server only knows numbers.
 export function named(words, circuit) {
   const names = new Map(circuit.drivers.map((driver) => [driver.car, driver.name]));
-  const told = words.replace(/\bcar (\d+)\b/gi, (found, car) => names.get(Number(car)) || found);
+  const told = words.replace(/\bcar (\d+)\b/gi, (found, car) => names.get(Number(car)) || found)
+    .replace(/\bits\b/g, "his").replace(/\b(It|it) (is|was)(?= (?:still )?\d)/g, (_, it, verb) => `${it === "It" ? "He" : "he"} ${verb}`);
   return told.charAt(0).toUpperCase() + told.slice(1);
 }
 export const nameOf = (car, circuit) => circuit.drivers.find((driver) => driver.car === car)?.name || `Car ${car}`;
@@ -71,6 +72,7 @@ export const field = (label, control) => el("label", { class: "field" }, el("spa
 
 const ICONS = {
   play: "M5 3l8 5-8 5z", pause: "M5 3v10M11 3v10", before: "M10 3L5 8l5 5", after: "M6 3l5 5-5 5",
+  grow: "M9.5 2.5h4v4M13 3L9.5 6.5M6.5 13.5h-4v-4M3 13l3.5-3.5", shrink: "M13 6.5H9.5V3M9.5 6.5l4-4M3 9.5h3.5V13M6.5 9.5l-4 4",
   save: "M8 2v8M4.5 7L8 10.5 11.5 7M3 13.5h10",
 };
 export const icon = (name) => draw("svg", { viewBox: "0 0 16 16", "aria-hidden": "true" }, draw("path", { d: ICONS[name] }));

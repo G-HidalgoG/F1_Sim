@@ -48,10 +48,12 @@ A pit wall at night: a dark ground with depth, thin lines, and one light, that o
   | --- | --- |
   | Gradient from green to cyan | the title, the main button, the active tab, and the chosen driver with their numbers |
   | Red, yellow, white | soft, medium, and hard tyres, always with their letter where it fits |
+  | Green, pink | a place gained, up arrow; a place lost, down arrow |
+  | Light blue, more or less faint | the cells of a heat map, all on one scale |
   | Violet, full; indigo, striped | safety car; VSC |
   | Blue greys | everything else, also the text, which is never pure white |
   A mistake or a result out of date has a sign and a border, not a colour of its own.
-- **Fixed sizes.** Text: 10, 11, 12, 14, 16, 20, 28, and 72 pixels, 34 for the name of the project, and 36 for the question on a wide screen. Spaces: multiples of 4. Corners: 6, 10, and 16. Borders of 1 pixel. The page is centred, 1720 pixels at most, on a grid of 12 columns.
+- **Fixed sizes.** Text: 10, 11, 12, 14, 16, 20, 28, 48, and 72 pixels, 34 for the name of the project, and 36 for the question on a wide screen. Spaces: multiples of 4. Corners: 6, 10, and 16. Borders of 1 pixel. The page is centred, 1720 pixels at most, on a grid of 12 columns.
 - **Pieces.** Main and secondary button, icon button, tab, switch between two panels, selector, field, panel, tag, tyre, big number with its label, table row, tooltip, slider, progress, and empty state. Each one has its hover, focus, and disabled look.
 - **Movement.** A soft glow on what is chosen, short transitions, numbers that count up once, rows that slide when the order changes, and a status light. None if the system asks for reduced motion.
 - **Header.** The name of the project, a light that says "Simulated" or "Real race", and the tabs. The options are in one panel under it, in groups, with the only main button of the page, and the known limits of the circuit in one line that opens.
@@ -59,14 +61,37 @@ A pit wall at night: a dark ground with depth, thin lines, and one light, that o
 - **Standings step by step.** Position, driver, gap, and tyre. Choosing a row shows the rest: place on the grid, places won or lost, stops, and laps on its tyres.
 - What is not clearly different from chance is greyed out.
 
-Only "What has to happen" is redesigned in full, with its race view. Simulate and Pitwall have the header, the options, the letters, the buttons, and the shared lap chart, and keep their arrangement for now.
+- **Words.** What a fan understands: no names of engines, "the advice" and "the simple plan" instead. The page says "his pace" of a driver.
+
+## The panels of the pitwall
+```text
+ top bar   circuit, driver, calibration | play, lap | track status | [known limits]
+ left              centre                                     right
+ +-----------+     +-------------------------------+      +--------------+
+ | Standings |     | Advice: what, by how much,    |      | Map          |
+ | position  |     | and what the team did         |      +--------------+
+ | driver    |     +-------------------------------+      +--------------+
+ | gap       |     | Lap chart                     |      | Options      |
+ | tyre, age |     +---------------+---------------+      | one row each |
+ |           |     | Tyres         | If it stops   |      |              |
+ +-----------+     +---------------+---------------+      +--------------+
+```
+- **It fills the window.** From 660 pixels of height, the page does not scroll: the standings scroll inside their panel, and keep the chosen driver in sight unless the user has just moved them. When the rows of the chart are too low for the names, only those of the chosen drivers are written.
+- **Each panel is one file** in `ui/static/panels/`, which knows nothing of the others: a name, a title, an element, and a function that draws a moment. `tabs/pitwall.js` has the list of columns, and changing it adds, removes, or moves a panel. `board.js` puts the frames and the button that enlarges one, which stays in the address. `moment.js` says what is known at a moment, and the panels draw only that.
+- **Advice.** The points it gains over the next option, with the error of the simulation. "Too close to choose" is the `~` of the terminal: a gain below 0.1 points or below twice its error. In Options, every other option is compared with the advice by the same rule.
+- **Options.** The first target is the place where the driver started, or better. The points are those of the engine: the championship ones and 0.1 for each place. The bar is the chance, from 0 to 100%.
+- **If it stops now** is the answer of the last advice, with the lap it is for. When the driver has just stopped, there is none until the next advice.
+- **Tyres.** A stop is seen when its lap starts, and not when it ends. The standings do the same with the chosen driver; the others are as they crossed their last line.
+- **Track status** is that of the messages of race control at that second. In the chart it goes by laps.
+- **Left out:** the text of the race, which was at the right of the old arrangement.
 
 ## Tabs
 Each one starts with a line that says what it answers.
 - **What has to happen.** Circuit, driver, target, and number of races. The probability as a big number, and what stands out; the events by importance, luck and decisions apart, each with how often it happens with the target and in general; and the 5 stories. A story opens in the race view, with the standings on each lap and its text.
-- **Simulate.** Races and seed. The probability of each position for each driver as a heat map, with wins, podiums, points, and stops.
-- **Pitwall.** A real race in the race view and on a map, with play, speed, and a slider. The decision of the driver: what M2 recommends, its advantage, whether it holds with easy traffic, where it would come out, the chance of a target with each action, and what the team did.
-  - **Nothing after the current moment is shown** unless a switch, off by default, says so. The lines stop at the last line each car had crossed, the decision is the last one taken, and what the team did appears once that lap starts.
+- **Simulate.** Races and seed. For the chosen driver, the chance of winning, the most likely finish, and the chance of points. The probability of each position for each driver as a heat map, with wins, podiums, points, finishes, and stops. Choosing a row changes the driver.
+  - **The retirements are apart, in "Out".** The simulator puts them in the last positions, and so does the table of the terminal. Here the positions only count the races where the car finishes, in the same races with the same seed, so each row adds up to 100% with "Out". "Points" is also counted without them.
+- **Pitwall.** A real race in the race view and on a map, with play, speed, and a slider, in the panels described above. It has no line that says what it answers, for lack of room.
+  - **Nothing after the current moment is shown** unless a switch, off by default, says so. The lines stop at the last line each car had crossed, the decision is the last one taken, and what the team did appears once that lap starts. The switch only adds the rest of the chart and what the team did.
   - The recommendations come from the same function as in the terminal, `tracking.follow`, with the same seed. The terminal gives M2 5 s per lap; here it has 60, so a busy computer does not cut it. With the computer free, both are the same.
   - The chance of a target is that of the final positions after each action, in the same scenarios that the engine drew. It does not change what it recommends.
   - The map uses the positions of the cars published by OpenF1, downloaded once per race, one car every 3 seconds.
@@ -84,13 +109,13 @@ Each one starts with a line that says what it answers.
 | --- | --- |
 | U1 | A copy of a config under another name appears by itself and can be used |
 | U2 | The recommendations are those of `main.py pitwall`, number by number |
-| U3 | The answers are those of `explain`, `story`, and `race`, and the stories are the same races |
+| U3 | The answers are those of `explain`, `story`, and `race`, and the stories are the same races. The positions of Simulate are those of a count race by race, without the retirements |
 | U4 | Wrong values, unknown paths, and requests from another site are refused |
 | U5 | Only one calculation runs at a time. Its progress goes up, and cancelling it saves nothing |
 | U6 | A result is out of date when its config or the code changes, and only then |
 | U7 | A new tab needs only a file and a line |
 | U8 | `pitwall/` never imports from `ui/`, and the page loads nothing from the internet and names no circuit or driver |
-| U9 | At any moment of a real race, what the page draws has nothing from later |
+| U9 | At any moment of a real race, what the page draws has nothing from later, in the chart and in the panels |
 | U10 | The gaps are those of `main.py race --scenario`, in the race that the story tells |
 | U11 | The fonts are served with their license next to them, and every colour of the page is in `style.css` |
 

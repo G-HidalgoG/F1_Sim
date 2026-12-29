@@ -14,6 +14,7 @@ import pytest
 from test_monte_carlo import load_main
 
 from pitwall import explain, monte_carlo, story, tracking
+from pitwall.core_numba import simulate
 from pitwall.engines import rollout
 from pitwall.io import files, races
 from ui import answers, catalog, options, server, store, tabs
@@ -139,6 +140,13 @@ def test_u2_the_recommendations_are_those_of_the_terminal(tmp_path, monkeypatch,
             assert mine[name]["action"] == terminal[its]["action"]
             np.testing.assert_array_equal(mine[name]["values"], terminal[its]["values"])
             assert mine[name]["enough"] == terminal[its]["enough"]
+        # Too close to choose, by the rule that marks the second option in the terminal.
+        told = terminal["calibrated"]
+        for action, value in enumerate(told["values"]):
+            error = np.hypot(told["errors"][told["action"]], told["errors"][action])
+            near = told["values"][told["action"]] - value <= max(rollout.SMALLEST, 2 * error)
+            assert (action in mine["advice"]["close"]) == (near and action != told["action"])
+        assert mine["advice"]["small"] == (mine["advice"]["second"] in mine["advice"]["close"])
         assert mine["out"] == terminal["after_pitting"] and mine["doubtful"] == terminal["doubtful"]
         for share in mine["chances"].values():
             assert (np.diff(share) >= 0).all() and share[-1] == 1
@@ -220,8 +228,17 @@ def test_u3_simulate_is_the_answer_of_race():
     direct = monte_carlo.summary(counts, list(race.places.index))
     for name in ("position", "win", "podium", "stops", "finish"):
         np.testing.assert_array_equal(found[name], direct[name].loc[found.index])
-    shares = np.array(found["positions"].tolist())
-    np.testing.assert_allclose(shares.sum(axis=1), 1)
+    # The retirements are apart, and the rest is counted race by race.
+    shares, size = np.array(found["positions"].tolist()), len(found)
+    np.testing.assert_allclose(shares.sum(axis=1) + found["out"], 1)
+    np.testing.assert_allclose(found["out"], 1 - found["finish"])
+    played = simulate(*monte_carlo.set_up(race, 4, np.arange(300)), 4, np.arange(300))
+    for i, car in enumerate(race.config["lap_time"]["base"]["cars"]):
+        ran = played.position[played.finished[:, i], i]
+        mine = np.array(found.loc[car, "positions"])
+        np.testing.assert_allclose(mine, [(ran == place).mean() * len(ran) / 300 for place in range(1, size + 1)])
+    whole = pd.DataFrame(counts.position / 300, race.places.index).loc[found.index].to_numpy()
+    assert (shares <= whole + 1e-12).all() and shares[0, -1] < whole[0, -1]
     np.testing.assert_allclose(shares[:, :10].sum(axis=1), found["in_points"])
     assert found["position"].is_monotonic_increasing
 
@@ -449,7 +466,37 @@ def test_u11_every_colour_is_in_the_style_sheet():
             assert not re.findall(r"#[0-9a-fA-F]{3,8}\b|\brgba?\(", path.read_text()), path
 
 
+def test_the_page_names_no_engine():
+    for one in catalog.everything():
+        assert not re.search(r"\bM[0-5]\b|base policy", " ".join(one["limits"]))
+    for path in server.STATIC.rglob("*.js"):
+        assert not re.search(r"\bM[0-5]\b(?! \d)|base policy|its pace", path.read_text()), path
+
+
 # U9
+
+
+def test_a_car_that_passes_and_retires_on_the_same_lap_can_be_told():
+    """It happens in real races, where a retired car keeps its place on its last lap."""
+    race = {
+        "laps": 3,
+        "grid": {1: 1, 2: 2},
+        "position": {1: [1, 2, 1], 2: [2, 1]},
+        "compound": {1: ["HARD"] * 3, 2: ["HARD"] * 2},
+        "stops": {1: [], 2: []},
+        "retired": {2: 2},
+        "track": [0, 0, 0],
+    }
+    assert "is passed by car 2" in " ".join(moment["text"] for moment in story.tell(race, 1))
+
+
+@pytest.mark.parametrize("name", catalog.calibrations())
+def test_the_race_of_every_circuit_can_be_opened(name):
+    if catalog.describe(name) is None:
+        pytest.skip("its race is not stored")
+    for driver in catalog.describe(name)["drivers"][:6]:
+        race = answers.real_race(name, driver["car"])["race"]
+        assert all(len(race["age"][car]) == len(laps) for car, laps in race["position"].items())
 
 
 def test_the_real_race_is_the_one_stored():
@@ -467,13 +514,15 @@ def test_the_real_race_is_the_one_stored():
     assert race["stops"][CAR] == table.query("car == @CAR and pit_exit")["lap"].tolist() == [23]
     assert found["moments"][-1]["text"].startswith("Finishes 8th after 56 laps")
     assert race["track"][50:53] == [1, 1, 1]
+    assert race["age"][CAR][20:24] == [21, 22, 1, 2]  # laps done at the end of laps 21 to 24
+    assert [one["status"] for one in race["neutral"]] == [1, 1]
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_u9_nothing_from_later_is_drawn(tmp_path):
     """The functions of the page give the same with the whole race and with one cut at that moment, where
     everything from later is replaced."""
-    for name in ("race_view.js", "lib.js"):
+    for name in ("race_view.js", "lib.js", "moment.js"):
         shutil.copy(server.STATIC / name, tmp_path / name)
     (tmp_path / "package.json").write_text('{"type": "module"}')
     found = files.json_ready(answers.real_race(AUSTIN, CAR))
@@ -490,6 +539,7 @@ TRY = """
 import { readFileSync } from "fs";
 import assert from "assert";
 import { visible, toldUntil } from "./race_view.js";
+import { gapAt, momentAt, startsOf } from "./moment.js";
 const { race, moments } = JSON.parse(readFileSync("race.json"));
 const end = Math.max(...Object.values(race.crossed).flat());
 let tried = 0;
@@ -504,12 +554,28 @@ for (let i = 0; i < 60; i++) {
       cut.compound[car][lap] = "LATER";
       cut.crossed[car][lap] = 1e9 + lap;
     }
+    cut.age[car] = race.age[car].map((age, lap) => (lap < done[car] ? age : 99));
     cut.stops[car] = race.stops[car].filter((lap) => lap <= done[car]).concat(1000);
     if (race.out_at[car] > now) cut.out_at[car] = 1e9;
   }
   const leader = Math.max(...Object.values(done));
   cut.track = race.track.map((status, lap) => (lap < leader ? status : 2));
   assert.deepStrictEqual(visible(cut, now), visible(race, now));
+  cut.neutral = race.neutral.filter((one) => one.from <= now).map((one) => (one.to > now ? { ...one, to: null } : one));
+  // The panels: an advice every 90 s, and the team stops for hards on the laps when it really did.
+  const starts = startsOf(race, 63), decisions = starts.slice(1).map((second, i) => ({ lap: i + 2, at: second - 30, team: race.stops[63].includes(i + 2) ? 3 : 0 }));
+  const known = decisions.filter((one) => one.at <= now).map((one) => (starts[one.lap - 1] <= now ? one : { ...one, team: 2 }));
+  const whole = momentAt({ race, decisions, car: 63, starts }, now), running = starts.findLastIndex((second) => second <= now);
+  cut.compound[63][running] = race.compound[63][running]; // the tyres are seen when the lap starts
+  cut.age[63][0] = race.age[63][0];
+  if (race.stops[63].includes(running + 1)) cut.stops[63].push(running + 1);
+  const less = momentAt({ race: cut, decisions: known, car: 63, starts: starts.map((second) => (second <= now ? second : 1e9)) }, now);
+  if (whole.one && !whole.known) whole.one = less.one = null; // what the team did is in it, but `known` hides it
+  assert.deepStrictEqual(less, whole);
+  for (const car of Object.keys(done)) if (done[car]) assert.strictEqual(gapAt(cut, car, done[car]), gapAt(race, car, done[car]));
+  const lap = starts.findLastIndex((second) => second <= now) + 1;
+  assert.strictEqual(whole.stops.length, race.stops[63].filter((one) => one <= lap).length);
+  assert.strictEqual(whole.tyre.compound, race.compound[63][lap - 1]);
   for (const moment of toldUntil(race, moments, 63, now)) {
     assert(moment.lap <= leader);
     const last = [...moment.text.matchAll(/[Ll]aps? (\\d+)(?: to (\\d+))?/g)].map((m) => Number(m[2] || m[1]));
