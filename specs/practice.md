@@ -10,13 +10,14 @@ A study, on the branch `practice`. It does not change the simulator, `configs/`,
 
 - **Races:** the 16 of 2026 without rain or red flag. Twelve are stored. Melbourne, Singapore, Lusail, and Yas Marina are downloaded for the study only, to `data/practice/`, where the simulator does not see them. So "the pace used now" is the same function, with a few more races than in the simulator, and every method uses the same ones.
 - **Note, added after downloading and before any result:** Melbourne has 21 clean laps and no car with 10, because its tyres are doubtful, so it has no true pace and is out. The study has 15 races, and "the 5th dry race" is the 5th of them, Spielberg.
+- **Note, also before any result:** a lap time more than 0.5 s away from the sum of its sectors is an error of the source and counts as missing. In Miami one of 60 s hid the whole session.
 - **Practice:** all the sessions called Practice of those weekends. Shanghai, Miami, Silverstone, and Singapore have a sprint, and only one practice. The sprint is not used.
 - **Long run:** at least 5 consecutive clean laps between two visits to the pits. A clean lap: is not an out lap, nor the lap before one, nor the last of the car in the session; has a time; is on slicks of a known compound and age; has no flag, VSC, or safety car; takes between 1.01 and 1.12 times the best lap of the session; and is within 1.5% of the median of its run. Any other lap breaks the run. All these figures are assumptions. OpenF1 gives no gaps in practice, so traffic cannot be removed, only the laps it slows by more than 1.5%.
 - **Truth:** the base pace of each car in the race, from `fit_pace`, with at least 10 clean laps. Its own error is part of every error below.
 
 ## Pace in practice
 
-One fit per weekend, on its long runs: lap time = car in that session + compound + wear of the compound × age. The compound and the wear are common to the sessions of the weekend. As they are hard to tell apart with few runs, they start from normal distributions: 0 ± 0.5 s for each compound against the medium, and 0.05 ± 0.05 s per lap for the wear, against a lap noise of 0.4 s (assumptions). Wear is net of the fuel burnt in the run. The fuel at the start is unknown and stays in the error. Only differences between cars of the same session are used: every session has a free constant.
+One fit per weekend, on its long runs: lap time = car in that session + compound + wear of the compound × age. The compound and the wear are common to the sessions of the weekend. As they are hard to tell apart with few runs, they start from normal distributions: 0 ± 0.5 s for each compound against the medium, and 0.05 ± 0.05 s per lap for the wear, against a lap noise of 0.4 s (assumptions). Wear is net of the fuel burnt in the run. The fuel at the start is unknown and stays in the error. Only differences between cars of the same session are used: every session has a free constant. If some sessions share no car, only the group with the most cars is used (added when it happened, before any result of the methods).
 
 ## From practice to race
 
