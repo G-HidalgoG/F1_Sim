@@ -5,21 +5,26 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pitwall</title>
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/page.css">
 <link rel="icon" href="data:,">
 </head>
 <body>
-<div class="top">
-<header class="bar">
-  <label>Circuit <select id="circuit"></select></label>
-  <label>Driver <select id="driver"></select></label>
-  <label>Calibration <select id="calibration"></select></label>
-  <nav id="tabs" aria-label="Views"></nav>
-  <button id="clean" title="Hide the menus, to record the screen. Esc brings them back">Clean view</button>
+<header class="top">
+  <div class="inside">
+    <span class="brand">PITWALL</span>
+    <span class="tag status" id="status"></span>
+    <nav id="tabs" class="tabs" aria-label="Views"></nav>
+    <button id="clean" class="ghost" title="Hide the menus, to record the screen. Esc brings them back">Clean view</button>
+  </div>
 </header>
-<p class="notice" id="notice"></p>
+<div class="page">
+  <section class="panel options" aria-label="Options">
+    <form id="options"></form>
+    <details class="limits" id="limits" hidden></details>
+  </section>
+  <main id="view"></main>
 </div>
-<main id="view"></main>
-<aside id="job" class="job" hidden></aside>
+<aside id="job" class="panel job" hidden></aside>
 <script type="module" src="/app.js"></script>
 </body>
 </html>

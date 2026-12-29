@@ -1,14 +1,11 @@
-// The bar, the address, the calculation that is running, and which tab is open. Each tab is a file in
+// The header, the options, the address, the calculation that is running, and which tab is open. Each tab is a file in
 // tabs/ with an `open(context)` function, which draws into `context.view`.
-import { COLORS, FONT, ask, choice, el, named, nameOf, send } from "./lib.js";
+import { ask, choice, el, field, hideTip, named, nameOf, send } from "./lib.js";
 
 const $ = (id) => document.getElementById(id);
 const DEFAULTS = { target: "win", races: 100000, pace: "race", seed: 0 };
 const remembered = {}; // last options of each tab
 let catalog, tab, options, extra, opened = 0, watching = false;
-
-for (const [name, value] of Object.entries(COLORS)) document.documentElement.style.setProperty(`--${name}`, value);
-document.documentElement.style.setProperty("--font", FONT);
 
 const circuitOf = (calibration) => catalog.circuits.find((one) => one.calibration === calibration);
 
@@ -55,20 +52,24 @@ async function lastOptions(circuit, car, given) {
 }
 
 async function open(turn, circuit, needed) {
-  const view = el("div", { class: `view ${tab.name}` }, el("p", { class: "says" }, tab.says));
+  const view = el("div", { class: `view ${tab.name}` });
+  hideTip();
   const chosen = circuit.drivers.find((driver) => driver.car === options.car);
   try {
     const [page, stored] = await Promise.all([
       import(`./tabs/${tab.name}.js`), ask("answer", { tab: tab.name, ...needed }).catch((error) => ({ error: error.message }))]);
     if (turn !== opened) return;
+    const old = $("view").firstElementChild;
+    if (old?.className.split(" ")[1] !== tab.name) scrollTo(0, 0);
     $("view").replaceChildren(view);
     await page.default({
-      view, circuit, catalog, stored, car: options.car, driver: chosen.name, options: needed, extra,
+      view, circuit, catalog, stored, car: options.car, driver: chosen.name, options: needed, extra, tab,
       says: (words) => named(words, circuit),
       change: (values) => write({ ...needed, car: options.car, ...extra, ...values }),
       note: (values) => { Object.assign(extra, values); write({ ...needed, car: options.car, ...extra }, true); },
       run: (given = needed, which = tab.name) => run(which, given),
       notice: (real) => notice(circuit, real),
+      choices: (groups, words, submit) => choices(groups, words, submit),
       asOf: () => asOf(stored, needed),
     });
   } catch (error) {
@@ -91,14 +92,22 @@ function bar(circuit) {
   const same = (one) => one.race === circuit.race;
   const races = catalog.circuits.filter((one, i, all) => all.findIndex((other) => other.race === one.race) === i);
   const go = (values) => { const { car } = options; tabChange(tab.name, { calibration: circuit.calibration, car, ...values }); };
-  $("circuit").replaceWith(choice(races.map((one) => [one.calibration, one.circuit]), races.find(same).calibration,
-    (calibration) => go({ calibration }), { id: "circuit" }));
-  $("driver").replaceWith(choice(circuit.drivers.map((d) => [d.car, `${d.name} ${d.car}`]), options.car, (car) => go({ car }), { id: "driver" }));
-  $("calibration").replaceWith(choice(catalog.circuits.filter(same).map((one) => [one.calibration, `${one.calibration}.yaml`]),
-    circuit.calibration, (calibration) => go({ calibration }), { id: "calibration" }));
+  $("options").replaceChildren(group("Race",
+    field("Circuit", choice(races.map((one) => [one.calibration, one.circuit]), races.find(same).calibration, (calibration) => go({ calibration }))),
+    field("Driver", choice(circuit.drivers.map((d) => [d.car, `${d.name} ${d.car}`]), options.car, (car) => go({ car }))),
+    field("Calibration", choice(catalog.circuits.filter(same).map((one) => [one.calibration, one.calibration]),
+      circuit.calibration, (calibration) => go({ calibration })))));
+  $("options").onsubmit = (event) => event.preventDefault();
   $("tabs").replaceChildren(...catalog.tabs.map((one) => el("a", { href: `#/${one.name}?${new URLSearchParams(options)}`,
     "aria-current": one === tab ? "page" : null }, one.title)));
   document.title = `${tab.title}: ${nameOf(options.car, circuit)}, ${circuit.circuit}`;
+}
+const group = (title, ...fields) => el("fieldset", { class: { Question: "question-group", Simulation: "simulation" }[title] }, el("legend", { class: "label" }, title), fields);
+
+// What a tab adds to the panel of the options: its groups, and the only main button of the page.
+function choices(groups, words, submit) {
+  $("options").append(...groups.map(([title, ...fields]) => group(title, ...fields)), el("button", { class: "main" }, words));
+  $("options").onsubmit = (event) => { event.preventDefault(); submit(); };
 }
 // Another circuit or driver keeps the tab and its options, but not what was open inside.
 function tabChange(name, values) {
@@ -106,8 +115,11 @@ function tabChange(name, values) {
 }
 
 function notice(circuit, real) {
-  $("notice").replaceChildren(el("strong", {}, real ? "Real race" : "Simulated"), " ", circuit.limits.join(" "),
-    circuit.limits.some((limit) => limit.includes("M2")) ? " M2 is the engine that gives the advice, and the base policy is the best plan for a car alone on track." : "");
+  $("status").replaceChildren(el("span", { class: real ? "light real" : "light" }), real ? "Real race" : "Simulated");
+  const engine = circuit.limits.some((limit) => limit.includes("M2")) ? " M2 is the engine that gives the advice, and the base policy is the best plan for a car alone on track." : "";
+  const words = circuit.limits.join(" ") + engine;
+  $("limits").hidden = !words;
+  $("limits").replaceChildren(el("summary", {}, el("span", { class: "tag" }, "Known limits"), el("span", { class: "words" }, words)));
 }
 
 // One calculation at a time.
@@ -130,7 +142,7 @@ async function watch() {
     const title = catalog.tabs.find((one) => one.name === job.tab)?.title || "Downloading the positions of the cars";
     const left = share > 0.02 ? `, about ${wait((job.seconds * (1 - share)) / share)} left` : "";
     const about = [circuitOf(job.options.calibration)?.circuit, job.options.car && nameOf(job.options.car, circuitOf(job.options.calibration))];
-    showJob(el("span", {}, `${title}: ${about.filter(Boolean).join(", ")}`), el("progress", { value: share, max: 1 }),
+    showJob(el("strong", {}, `${title}: ${about.filter(Boolean).join(", ")}`), el("progress", { value: share, max: 1 }),
       el("span", { class: "count" }, job.done
         ? `${job.done.toLocaleString("en")} of ${job.total.toLocaleString("en")}${left}` : `Starting, ${Math.round(job.seconds)} s. The first one takes 10 s more`),
       el("button", { onclick: () => send("cancel") }, "Cancel"));
@@ -153,6 +165,7 @@ function clean(on) {
   write({ ...given, ...extra }, true);
   document.body.classList.toggle("clean", on);
   window.dispatchEvent(new Event("resize"));
+  requestAnimationFrame(() => document.querySelector(".has-story .story")?.scrollIntoView());
 }
 
 $("clean").addEventListener("click", () => clean(true));

@@ -47,6 +47,10 @@ def seed(text, _):
     return _between(text, 0, compare.LAST_SEED, "the seed")
 
 
+def scenario(text, _):
+    return _between(text, 0, MOST_RACES - 1, "the race")
+
+
 def pace(text, _):
     if text not in ("race", "before"):
         raise ValueError("the pace must be `race` or `before`")

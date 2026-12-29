@@ -71,12 +71,13 @@ Eight races take about 3 minutes and are only a trial: they are too few to compa
 
 `python main.py ui` starts a server on your own computer, only for it, and opens the browser. It has three tabs: what has to happen for a driver to reach a target, with five of those races told lap by lap; full races, with the probability of each position; and the pitwall of a real race, with a map of the cars. The three share the same lap chart, with the laps across and the positions down.
 
+- **The race view** has the standings on each lap next to the chart. Choosing a driver, there or on its line, shows its stops and lights up its line.
 - **Keys:** space plays and pauses, the arrows change lap, and Esc leaves the clean view, which hides the menus to record the screen.
 - **Results** are stored in `results/ui/` and open again at once. If the calibration or the code changes, they are marked as out of date.
 - **The map** needs the positions of the cars from OpenF1. The page downloads them when asked, once per race, in about 2 minutes.
 - **The pitwall hides what comes later** in the race, unless a switch says otherwise.
 
-It needs no more libraries, and loads nothing from the internet except that download. The design is in [`specs/ui.md`](specs/ui.md).
+It needs no more libraries, and loads nothing from the internet except that download: its two fonts, Anybody and Martian Mono, are in `ui/fonts/` with their open license. The design is in [`specs/ui.md`](specs/ui.md).
 
 ## Circuits
 

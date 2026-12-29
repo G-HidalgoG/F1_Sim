@@ -8,17 +8,24 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
 from pitwall.io import files
-from ui import answers, catalog, options, store
+from ui import answers, catalog, gaps, options, store
 from ui.jobs import Busy, Jobs
 from ui.tabs import MAP, TABS
 
 HOST = "127.0.0.1"
 STATIC = Path(__file__).resolve().parent / "static"
-TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml"}
+FONTS = Path(__file__).resolve().parent / "fonts"
+TYPES = {
+    ".html": "text/html",
+    ".css": "text/css",
+    ".js": "text/javascript",
+    ".svg": "image/svg+xml",
+    ".ttf": "font/ttf",
+}
 LONGEST = 10_000  # bytes of a request
 SAFE = {
     "Content-Security-Policy": "default-src 'self'; img-src 'self' blob: data:; style-src 'self' "
-    "'unsafe-inline'; frame-ancestors 'none'",
+    "'unsafe-inline'; font-src 'self' data:; frame-ancestors 'none'",
     "X-Content-Type-Options": "nosniff",
     "Cache-Control": "no-store",
 }
@@ -61,6 +68,12 @@ def get_race(given):
     return files.json_ready(answers.real_race(checked["calibration"], checked["car"]))
 
 
+def get_gaps(given):
+    checks = {"calibration": options.calibration, "pace": options.pace}
+    checks |= {"seed": options.seed, "scenario": options.scenario}
+    return files.json_ready(gaps.of_race(**options.check(given, checks)))
+
+
 def get_map(given):
     found = answers.track_map(options.check(given, MAP.options)["calibration"])
     if found is None:
@@ -86,6 +99,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/answer": get_answer,
             "/api/latest": get_latest,
             "/api/race": get_race,
+            "/api/gaps": get_gaps,
             "/api/map": get_map,
             "/api/job": lambda _: self.jobs.now(),
         }
@@ -119,6 +133,7 @@ class Handler(BaseHTTPRequestHandler):
         """A file of the page, only if it is one of those inside its folder."""
         wanted = "index.html" if path == "/" else path.lstrip("/")
         known = {p.relative_to(STATIC).as_posix(): p for p in STATIC.rglob("*") if p.suffix in TYPES}
+        known |= {f"fonts/{p.name}": p for p in FONTS.glob("*.ttf")}
         if wanted not in known:
             raise NotFound("there is nothing at this address")
         return known[wanted]

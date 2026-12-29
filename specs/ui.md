@@ -19,8 +19,9 @@
 **Chosen: A.** The lap chart is how this sport has always drawn a race, and the only one of the three that works for a story, a simulated race, and a real one. B stays as a panel of the pitwall, and C as the names at the edge, in order. The gaps are given for the chosen driver.
 
 ```text
- bar      circuit | driver | calibration                    what has to happen / simulate / pitwall
- notice   SIMULATED or REAL RACE, and the known limits of the circuit
+ header   PITWALL  (o) simulated                            what has to happen / simulate / pitwall
+ options  circuit, driver, calibration | the question | the simulation                [ calculate ]
+          known limits of the circuit
  answer   one or two plain sentences
  chart    1 ───────╮   ╭──────────●  Leclerc        laps across, positions down
           2 ──╮ ╭──┼───╯             Russell        band: safety car. dot: tyres fitted. x: out
@@ -29,14 +30,40 @@
  detail   text of the story, or decision and map
 ```
 
+## What was wrong with the first version
+Seen in screenshots of each tab at 1366x768 and 1920x1080 (2026-12-29).
+
+- **In all of them.** The page has no title: it starts with a row of selectors, and the tabs are plain words at the end of that same row, next to a button. Options that change the question and options that change the race are in two separate rows. The font is that of the system. Everything is on one flat grey, without panels, so nothing says what belongs together. The buttons are all alike, and the main one is white, the colour of the hard tyre. The warning about the circuit takes two full lines on every screen.
+- **What has to happen.** The answer, the probability above all, is a paragraph of the same weight as the rest. The text stops at two thirds of the page and leaves the right side empty, while the charts use the full width. "Save image" is next to each title and competes with it. The two colours are explained in a sentence far from the charts. The five races are five lines of prose that repeat the same words. The race is the best part, and it is two screens down.
+- **Its race view.** The names are written twice, on both sides of 21 lines of the same grey, and the standings are only the names on the right: no gap and no tyre. The stops of the others are dots of 3 pixels. A legend of six symbols is needed. Nothing answers to the mouse except the slow tooltip of the browser. The text of the race is a long column that goes past the chart.
+- **Simulate.** The table of probabilities is good, but it is cut at the bottom on a laptop, and its light cells are the white of the hard tyre. The three options and the button are loose under the header.
+- **Pitwall.** The densest one: sentence, player, chart, map, table, note, and facts, all with the same weight and no panels. On a laptop the note and what the team did are below the screen. The label of a stop is written over the name of a driver, and the switch "Show what comes later" looks like part of the player.
+
 ## Look
-- Dark asphalt grey (`#1c2126`), not black. The other cars are grey lines. **Colour only with a meaning:** soft red, medium yellow, hard white; orange for the track status (full for a safety car, striped for a VSC); blue for the chosen driver.
-- One family of letters from those of the system, with figures of equal width. Nothing is loaded from the internet. No logos or official fonts.
-- What is not clearly different from chance is greyed out. The heat map uses only light and dark, and blue for the driver.
+A pit wall at night: a dark ground with depth, thin lines, and one light, that of the chosen driver. The whole system is in `ui/static/style.css`: the charts read their colours and fonts from it, so changing it changes everything. `ui/static/page.css` only places the pieces on the page.
+
+- **Letters.** Two families under the SIL Open Font License, kept in `ui/fonts/` with their licenses; nothing is loaded from the internet. **Anybody**, at its widest, for the titles and the big numbers, and at its normal width for sentences. **Martian Mono**, narrow, for data, labels, and buttons.
+- **Colour only with a meaning.**
+  | Colour | Only for |
+  | --- | --- |
+  | Gradient from green to cyan | the title, the main button, the active tab, and the chosen driver with their numbers |
+  | Red, yellow, white | soft, medium, and hard tyres, always with their letter where it fits |
+  | Violet, full; indigo, striped | safety car; VSC |
+  | Blue greys | everything else, also the text, which is never pure white |
+  A mistake or a result out of date has a sign and a border, not a colour of its own.
+- **Fixed sizes.** Text: 10, 11, 12, 14, 16, 20, 28, and 72 pixels, 34 for the name of the project, and 36 for the question on a wide screen. Spaces: multiples of 4. Corners: 6, 10, and 16. Borders of 1 pixel. The page is centred, 1720 pixels at most, on a grid of 12 columns.
+- **Pieces.** Main and secondary button, icon button, tab, switch between two panels, selector, field, panel, tag, tyre, big number with its label, table row, tooltip, slider, progress, and empty state. Each one has its hover, focus, and disabled look.
+- **Movement.** A soft glow on what is chosen, short transitions, numbers that count up once, rows that slide when the order changes, and a status light. None if the system asks for reduced motion.
+- **Header.** The name of the project, a light that says "Simulated" or "Real race", and the tabs. The options are in one panel under it, in groups, with the only main button of the page, and the known limits of the circuit in one line that opens.
+- **Charts.** Faint grid, titled axes, rounded lines. The chosen driver is brighter, thicker, and glows; the others are dimmed, and one of them lights up under the mouse or when chosen in the standings. The names are tags at the end of the lines. Tyres and track status are drawn on the laps of the chart. The curve between two laps is only drawing: the position on each lap is exact.
+- **Standings step by step.** Position, driver, gap, and tyre. Choosing a row shows the rest: place on the grid, places won or lost, stops, and laps on its tyres.
+- What is not clearly different from chance is greyed out.
+
+Only "What has to happen" is redesigned in full, with its race view. Simulate and Pitwall have the header, the options, the letters, the buttons, and the shared lap chart, and keep their arrangement for now.
 
 ## Tabs
 Each one starts with a line that says what it answers.
-- **What has to happen.** Circuit, driver, target, and number of races. The answer in one or two sentences made from the numbers; the events by importance, luck and decisions apart, each with how often it happens with the target and in general; and the 5 stories. A story opens in the race view, with its text.
+- **What has to happen.** Circuit, driver, target, and number of races. The probability as a big number, and what stands out; the events by importance, luck and decisions apart, each with how often it happens with the target and in general; and the 5 stories. A story opens in the race view, with the standings on each lap and its text.
 - **Simulate.** Races and seed. The probability of each position for each driver as a heat map, with wins, podiums, points, and stops.
 - **Pitwall.** A real race in the race view and on a map, with play, speed, and a slider. The decision of the driver: what M2 recommends, its advantage, whether it holds with easy traffic, where it would come out, the chance of a target with each action, and what the team did.
   - **Nothing after the current moment is shown** unless a switch, off by default, says so. The lines stop at the last line each car had crossed, the decision is the last one taken, and what the team did appears once that lap starts.
@@ -45,7 +72,7 @@ Each one starts with a line that says what it answers.
   - The map uses the positions of the cars published by OpenF1, downloaded once per race, one car every 3 seconds.
 
 ## Structure
-- `ui/` may import from `pitwall/`, never the other way round. `server.py` answers on 127.0.0.1 with the standard library, `catalog.py` says what there is, `jobs.py` runs one calculation at a time, with its progress, and `store.py` keeps the results. `answers.py` has one function per calculation, `run(options, progress)`, which returns plain values, and `tabs.py` the list of tabs. The page is plain HTML, CSS, and JavaScript in `ui/static/`, with one file per tab in `ui/static/tabs/`.
+- `ui/` may import from `pitwall/`, never the other way round. `server.py` answers on 127.0.0.1 with the standard library, `catalog.py` says what there is, `jobs.py` runs one calculation at a time, with its progress, and `store.py` keeps the results. `answers.py` has one function per calculation, `run(options, progress)`, which returns plain values, and `tabs.py` the list of tabs. `gaps.py` reads the gaps of a simulated race from the simulator, because the stored results do not hold them; the page only shows them if the positions are those of the race on screen. The page is plain HTML, CSS, and JavaScript in `ui/static/`, with one file per tab in `ui/static/tabs/`.
 - **A new tab** is a file in `ui/static/tabs/` and a line in `ui/tabs.py`, which names it and the function that calculates it.
 - **What is read, not written in the page:** the calibrations are the files in `configs/`, each one with the race it comes from; the drivers and laps come from the stored race; the limits, from `configs/known_limits.yaml`.
 - **Results** are stored in `results/ui/` with a fingerprint of the config and another of the code of `pitwall/` and `ui/answers.py`. If either changes, the result is still shown, marked as out of date, with a button to calculate it again.
@@ -64,5 +91,7 @@ Each one starts with a line that says what it answers.
 | U7 | A new tab needs only a file and a line |
 | U8 | `pitwall/` never imports from `ui/`, and the page loads nothing from the internet and names no circuit or driver |
 | U9 | At any moment of a real race, what the page draws has nothing from later |
+| U10 | The gaps are those of `main.py race --scenario`, in the race that the story tells |
+| U11 | The fonts are served with their license next to them, and every colour of the page is in `style.css` |
 
 U9 is checked in the functions of the page, run with Node if it is installed. The look is checked by opening each tab in a browser, with screenshots in `results/ui/`.

@@ -1,4 +1,4 @@
-"""The visual interface: U1 to U9 (specs/ui.md)."""
+"""The visual interface: U1 to U11 (specs/ui.md)."""
 
 import http.client
 import json
@@ -407,6 +407,46 @@ def test_u8_the_page_loads_nothing_from_outside_and_names_no_circuit_or_driver()
             assert not [
                 name for name in names if re.search(rf"\b{name}\b", content, re.IGNORECASE)
             ], path
+
+
+# U10
+
+
+def test_u10_the_gaps_are_those_of_the_simulated_race(ask):
+    given = {"calibration": AUSTIN, "pace": "race", "seed": 4, "scenario": 7}
+    status, found = ask("/api/gaps?" + "&".join(f"{k}={v}" for k, v in given.items()))
+    race, _ = races.load_question(AUSTIN, files.load_config(AUSTIN), "race")
+    table = monte_carlo.one_race(race, 4, 7)
+    picture = files.json_ready(story.picture(table, race.places))
+    assert status == 200 and found["position"] == json.loads(json.dumps(picture["position"]))
+    times = table.pivot(index="lap", columns="car", values="H")
+    for car, gaps in found["gap"].items():
+        mine = times[int(car)].dropna()
+        ahead = times.min(axis=1).loc[mine.index]
+        np.testing.assert_allclose(gaps, mine - ahead, atol=1e-9)
+        assert all((gap == 0) == (place == 1) for gap, place in zip(gaps, found["position"][car]))
+    for change in ({"scenario": -1}, {"scenario": "x"}, {"pace": "fast"}, {"other": 1}):
+        address = "&".join(f"{k}={v}" for k, v in (given | change).items())
+        assert ask(f"/api/gaps?{address}")[0] == 400
+
+
+# U11
+
+
+def test_u11_the_fonts_are_served_and_have_their_license(ask):
+    fonts = sorted(server.FONTS.glob("*.ttf"))
+    asked = re.findall(r'url\("/fonts/([^"]+)"\)', (server.STATIC / "style.css").read_text())
+    assert sorted(asked) == [font.name for font in fonts] and len(fonts) == 2
+    for font in fonts:
+        license_of = font.with_name(f"{font.stem}-OFL.txt")
+        assert "SIL OPEN FONT LICENSE" in license_of.read_text().upper()
+    assert ask("/fonts/Anybody-OFL.txt")[0] == ask("/fonts/../server.py")[0] == 404
+
+
+def test_u11_every_colour_is_in_the_style_sheet():
+    for path in server.STATIC.rglob("*"):
+        if path.is_file() and path.name != "style.css":
+            assert not re.findall(r"#[0-9a-fA-F]{3,8}\b|\brgba?\(", path.read_text()), path
 
 
 # U9

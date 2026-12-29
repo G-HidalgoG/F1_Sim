@@ -1,7 +1,7 @@
 // The race: laps across, positions down, the chosen driver highlighted, and what decided it marked on
 // it. A simulated race and a real one arrive in the same form. In a real one, `crossed` says in which
 // second each car ended each lap, and the moment to show is a second; in a simulated one, it is a lap.
-import { COLORS, draw, el, nameOf, ordinal, saveButton, text } from "./lib.js";
+import { COLORS, draw, el, hideTip, icon, nameOf, ordinal, saveButton, showTip, text } from "./lib.js";
 
 const TRACK = { 1: "VSC", 2: "Safety car" };
 
@@ -53,39 +53,69 @@ const runs = (values) => {
   return found;
 };
 
-function layout(race, width, height) {
+function layout(race, width, height, rows) {
   const cars = Object.keys(race.position).length;
-  const left = 122, right = 122, top = 40, row = Math.max(17, Math.min(32, (height - top - 8) / cars));
+  const left = rows ? 104 : 60, right = 112, top = 46, row = Math.max(17, Math.min(34, (height - top - 8) / cars));
   const x = (lap) => left + (lap / race.laps) * (width - left - right);
   return { cars, left, right, top, row, x, y: (place) => top + (place - 0.5) * row, end: top + cars * row };
 }
 
-function drawTrack(shown, at) {
+// Rounded between laps, exact on each lap.
+function curve(points) {
+  return points.map(([x, y], i) => {
+    if (!i) return `M${x.toFixed(1)},${y.toFixed(1)}`;
+    const [before, high] = points[i - 1], half = ((before + x) / 2).toFixed(1);
+    return high === y ? `H${x.toFixed(1)}` : `C${half},${high.toFixed(1)} ${half},${y.toFixed(1)} ${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join("");
+}
+
+function drawFrame(race, at, width) {
+  const small = { fill: COLORS.quiet, "font-size": 10, "font-weight": 500, "letter-spacing": "0.08em" };
+  const laps = Array.from({ length: Math.floor(race.laps / 10) + 1 }, (_, i) => i * 10).filter((lap) => race.laps - lap > 3).concat(race.laps);
+  return [
+    text(at.left - 14, at.top - 10, "POS", { ...small, "text-anchor": "end" }),
+    text(at.left - 24, 13, "LAP", { ...small, "text-anchor": "end" }),
+    Array.from({ length: at.cars }, (_, i) => draw("g", {},
+      draw("line", { x1: at.left, x2: width - at.right, y1: at.y(i + 1), y2: at.y(i + 1), stroke: COLORS.rule, "stroke-width": 1, opacity: 0.45 }),
+      text(at.left - 14, at.y(i + 1) + 4, i + 1, { fill: COLORS.quiet, "text-anchor": "end", "font-size": 11 }))),
+    laps.map((lap) => draw("g", {},
+      draw("line", { x1: at.x(lap), x2: at.x(lap), y1: at.top - 4, y2: at.end, stroke: COLORS.rule, "stroke-dasharray": "2 5" }),
+      text(at.x(lap), 13, lap || "Grid", { fill: COLORS.quiet, "text-anchor": "middle", "font-size": 11 }))),
+  ];
+}
+
+function drawTrack(shown, at, id) {
   return runs(shown.track).filter((run) => run.value).map(({ value, first, last }) => {
-    const x = at.x(first - 1), wide = at.x(last) - x;
+    const x = at.x(first - 1), wide = at.x(last) - x, colour = value === 2 ? COLORS["safety-car"] : COLORS.vsc;
     return draw("g", {},
-      draw("rect", { x, y: at.top, width: wide, height: at.end - at.top,
-        fill: value === 2 ? COLORS.flag : "url(#stripes)", opacity: value === 2 ? 0.34 : 0.75 }),
-      text(x + wide / 2, at.top - 6, TRACK[value], { fill: COLORS.flag, "text-anchor": "middle", "font-size": 12, "font-weight": 700 }));
+      draw("rect", { x, y: at.top - 4, width: wide, height: at.end - at.top + 4, fill: value === 2 ? colour : `url(#${id}-stripes)`, opacity: value === 2 ? 0.2 : 0.42 }),
+      draw("rect", { x, y: at.top - 6, width: wide, height: 3, rx: 1.5, fill: colour }),
+      text(x + wide / 2, at.top - 13, value === 2 ? (wide < 78 ? "SC" : "SAFETY CAR") : "VSC", { fill: colour, "text-anchor": "middle", "font-size": 10, "font-weight": 700, "letter-spacing": "0.06em" }));
   });
 }
 
-function drawCar(race, shown, at, car, chosen, name) {
-  const places = [race.grid[car], ...shown.position[car]];
-  const points = places.map((place, lap) => `${at.x(lap).toFixed(1)},${at.y(place).toFixed(1)}`).join(" ");
-  const ends = shown.out.includes(car);
+// `look` is "mine" for the chosen driver, "marked" for another one that is chosen,
+// "near" for the one under the mouse, and "rest".
+function drawCar(race, shown, at, car, look, id) {
+  const places = [race.grid[car], ...shown.position[car]], mine = look === "mine", rest = look === "rest";
+  const d = curve(places.map((place, lap) => [at.x(lap), at.y(place)]));
   const [x, y] = [at.x(places.length - 1), at.y(places.at(-1))];
-  return draw("g", { class: chosen ? "chosen" : "car", "data-car": car },
-    draw("polyline", { points, fill: "none", stroke: COLORS.ground, "stroke-width": chosen ? 9 : 0 }),
-    draw("polyline", { points, fill: "none", stroke: chosen ? COLORS.driver : COLORS.line,
-      "stroke-width": chosen ? 4 : 1.6, "stroke-linejoin": "round" }),
-    draw("polyline", { points, fill: "none", stroke: "transparent", "stroke-width": 11 }, draw("title", {}, name)),
-    shown.stops[car].map((lap) => draw("circle", { cx: at.x(lap), cy: at.y(places[lap]), r: chosen ? 7 : 3,
-      fill: COLORS[shown.compound[car][lap - 1]], stroke: COLORS.ground, "stroke-width": chosen ? 3 : 1 },
-    draw("title", {}, `${name}, lap ${lap}: ${shown.compound[car][lap - 1].toLowerCase()} tyres`))),
-    chosen && shown.stops[car].map((lap) => text(at.x(lap), at.y(places[lap]) + 22, `Lap ${lap}`, {
-      "text-anchor": "middle", "font-weight": 700, "font-size": 12, stroke: COLORS.ground, "stroke-width": 4, "paint-order": "stroke" })),
-    ends && draw("path", { d: `M${x - 5},${y - 5}l10,10m0,-10l-10,10`, stroke: chosen ? COLORS.driver : COLORS.quiet, "stroke-width": 2.5 }));
+  const line = { d, fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round" };
+  const colour = mine ? `url(#${id}-accent)` : rest ? COLORS.line : look === "near" ? COLORS.quiet : COLORS.ink;
+  return draw("g", { class: mine ? "chosen" : "car", "data-car": car },
+    mine && draw("path", { ...line, stroke: colour, "stroke-width": 9, opacity: 0.5, filter: `url(#${id}-glow)` }),
+    !rest && draw("path", { ...line, stroke: COLORS.surface, "stroke-width": mine ? 8 : 5 }),
+    draw("path", { ...line, class: "path", stroke: colour, "stroke-width": mine ? 4 : rest ? 1.6 : 2.5, opacity: rest ? 0.9 : 1 }),
+    shown.stops[car].map((lap) => drawStop(at.x(lap), at.y(places[lap]), shown.compound[car][lap - 1], mine, rest)),
+    shown.out.includes(car) && draw("path", { d: `M${x - 4},${y - 4}l8,8m0,-8l-8,8`, stroke: mine ? COLORS.driver : COLORS.quiet, "stroke-width": 2, "stroke-linecap": "round" }));
+}
+
+// A stop is the tyre that was fitted: with its letter for the chosen driver, small for the others.
+function drawStop(x, y, compound, mine, rest) {
+  if (!mine) return draw("circle", { cx: x, cy: y, r: rest ? 2.8 : 4.5, fill: COLORS.surface, stroke: COLORS[compound], "stroke-width": rest ? 1.5 : 2, "stroke-opacity": rest ? 0.75 : 1 });
+  return draw("g", {}, draw("circle", { cx: x, cy: y, r: 13, fill: COLORS.surface }),
+    draw("circle", { cx: x, cy: y, r: 9, fill: COLORS.ground, stroke: COLORS[compound], "stroke-width": 3 }),
+    text(x, y + 3.6, compound[0], { fill: COLORS[compound], "text-anchor": "middle", "font-size": 10, "font-weight": 800 }));
 }
 
 // Passes on track of the chosen driver: up if it gains a place, down if it loses one.
@@ -95,84 +125,131 @@ function drawPasses(moments, at) {
     if (!passes.length || moment.kind === "stop") return [];
     const up = passes.filter((change) => change.gained).length * 2 >= passes.length;
     const [x, y] = [at.x(moment.lap), at.y(moment.position) + (up ? -13 : 13)];
-    return draw("path", { d: up ? `M${x - 5},${y + 4}h10l-5,-9z` : `M${x - 5},${y - 4}h10l-5,9z`, fill: COLORS.driver,
-      stroke: COLORS.ground, "stroke-width": 1.5 }, draw("title", {}, moment.text));
+    return draw("path", { d: up ? `M${x - 4.5},${y + 4}h9l-4.5,-8z` : `M${x - 4.5},${y - 4}h9l-4.5,8z`, fill: COLORS.driver,
+      stroke: COLORS.surface, "stroke-width": 3, "paint-order": "stroke", "stroke-linejoin": "round" });
   });
 }
 
-function drawEdges(race, shown, at, car, circuit, width) {
-  const label = (place, one, x, anchor, isOut) => text(x, at.y(place) + 4.5, nameOf(one, circuit), {
-    "text-anchor": anchor, fill: one === car ? COLORS.driver : isOut ? COLORS.line : COLORS.ink,
-    "font-weight": one === car ? 800 : 400, "data-car": one, stroke: COLORS.ground, "stroke-width": 5, "paint-order": "stroke" });
-  const last = at.x(shown.leader) + 14;
-  return [
-    Object.entries(race.grid).map(([one, place]) => label(place, Number(one), at.left - 34, "end")),
-    Array.from({ length: at.cars }, (_, i) => text(at.left - 12, at.y(i + 1) + 4.5, i + 1, {
-      fill: COLORS.quiet, "text-anchor": "end", "font-size": 12 })),
-    shown.leader > 0 && shown.order.map((one, i) => label(i + 1, one, last, "start", shown.out.includes(one))),
-    Array.from({ length: Math.floor(race.laps / 10) + 1 }, (_, i) => i * 10).map((lap) => draw("g", {},
-      draw("line", { x1: at.x(lap), x2: at.x(lap), y1: at.top, y2: at.end, stroke: COLORS.rule }),
-      text(at.x(lap), 14, lap ? lap : "Grid", { fill: COLORS.quiet, "text-anchor": "middle", "font-size": 12 }))),
-    text(width - 4, 14, `${race.laps} laps`, { fill: COLORS.quiet, "text-anchor": "end", "font-size": 12 }),
-  ];
+// The names, as tags at the end of the lines, in the order of the race.
+function drawTags(shown, at, look, circuit, id) {
+  if (!shown.leader) return [];
+  const last = at.x(shown.leader) + 14, high = Math.min(22, at.row - 1);
+  return shown.order.map((one, i) => {
+    const how = look(one), y = at.y(i + 1), name = nameOf(one, circuit), isOut = shown.out.includes(one);
+    return draw("g", {},
+      how !== "rest" && draw("rect", { x: last, y: y - high / 2, width: name.length * 7.3 + 16, height: high, rx: high / 2,
+        fill: how === "mine" ? `url(#${id}-accent-tag)` : COLORS.raised, stroke: how === "mine" ? "none" : how === "marked" ? COLORS.ink : COLORS.line }),
+      text(last + 8, y + 4, name, { "font-weight": how === "mine" ? 750 : 450, "data-car": one, opacity: isOut && how === "rest" ? 0.5 : 1,
+        fill: how === "mine" ? COLORS["on-accent"] : how === "rest" ? COLORS.quiet : COLORS.ink,
+        ...(how === "rest" && { stroke: COLORS.surface, "stroke-width": 4, "paint-order": "stroke" }) }));
+  });
 }
 
 // Rows under the chart, on the same laps: the tyres of the driver and whatever a tab adds.
 function drawStrips(shown, at, car, rows) {
-  const y = at.end + 24;
-  const tyres = runs(shown.stops[car].length || shown.compound[car].length
-    ? shown.compound[car].map((name, i) => `${name}:${shown.stops[car].filter((lap) => lap <= i + 1).length}`) : []);
+  const y = at.end + 22, name = { fill: COLORS.quiet, "text-anchor": "end", "font-size": 10 };
+  const tyres = runs(shown.compound[car].map((compound, i) => `${compound}:${shown.stops[car].filter((lap) => lap <= i + 1).length}`));
   return [
-    text(at.left - 12, y + 4, "Tyres", { fill: COLORS.quiet, "text-anchor": "end" }),
-    tyres.map(({ value, first, last }) => draw("rect", { x: at.x(first - 1) + 1, y: y - 5, height: 9, rx: 2,
-      width: Math.max(1, at.x(last) - at.x(first - 1) - 2), fill: COLORS[value.split(":")[0]] },
-    draw("title", {}, `${value.split(":")[0].toLowerCase()} tyres, laps ${first} to ${last}`))),
+    text(at.left - 14, y + 4, "Tyres", name),
+    tyres.map(({ value, first, last }) => {
+      const compound = value.split(":")[0], x = at.x(first - 1) + 1.5, wide = Math.max(1, at.x(last) - at.x(first - 1) - 3);
+      return draw("g", {}, draw("rect", { x, y: y - 8, height: 16, width: wide, rx: Math.min(8, wide / 2), fill: COLORS[compound], "fill-opacity": 0.16, stroke: COLORS[compound], "stroke-opacity": 0.75 }),
+        wide > 26 && text(x + 12, y + 3.6, compound[0], { fill: COLORS[compound], "text-anchor": "middle", "font-size": 10, "font-weight": 800 }),
+        wide > 110 && text(x + 24, y + 3.8, `laps ${first} to ${last}`, { fill: COLORS.quiet, "font-size": 10 }));
+    }),
     rows.map(({ label, items }, i) => draw("g", {},
-      text(at.left - 12, y + 28 + i * 24, label, { fill: COLORS.quiet, "text-anchor": "end" }),
+      text(at.left - 14, y + 28 + i * 24, label, name),
       items.map((item) => draw("circle", { cx: at.x(item.lap), cy: y + 24 + i * 24, r: 5,
         fill: item.hollow ? "none" : COLORS[item.compound], stroke: COLORS[item.compound], "stroke-width": 2 },
       draw("title", {}, item.title))))),
   ];
 }
 
-export function raceView({ race, moments, car, circuit, real, title, file }) {
-  const host = el("div", { class: "race" });
-  const chart = draw("svg", { role: "img" });
-  let now = null, rows = [], drawn = null;
+function definitions(id, at, width) {
+  const stops = () => [["0", COLORS.green], ["0.45", COLORS.driver], ["1", COLORS.cyan]].map(([offset, colour]) => draw("stop", { offset, "stop-color": colour }));
+  return draw("defs", {},
+    draw("linearGradient", { id: `${id}-accent`, gradientUnits: "userSpaceOnUse", x1: at.left, x2: width - at.right, y1: 0, y2: 0 }, stops()),
+    draw("linearGradient", { id: `${id}-accent-tag` }, stops()),
+    draw("filter", { id: `${id}-glow`, filterUnits: "userSpaceOnUse", x: 0, y: 0, width, height: at.end + 20 }, draw("feGaussianBlur", { stdDeviation: 6 })),
+    draw("pattern", { id: `${id}-stripes`, width: 7, height: 7, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" }, draw("rect", { width: 2.5, height: 7, fill: COLORS.vsc })));
+}
+
+let charts = 0;
+
+// `room` is what the page needs of the height of the window for everything else. `gapOf(car, lap)` gives the
+// text of a gap, if it is known, and `onpick` is called with the car of the line or the name that is clicked.
+export function raceView({ race, moments, car, circuit, real, title, file, room = 330, gapOf = () => null, onpick = null }) {
+  const host = el("div", { class: "race" }), id = `race${++charts}`;
+  const chart = draw("svg", { role: "img" }), over = draw("g", { "pointer-events": "none" });
+  let now = null, rows = [], drawn = null, marked = null, near = null, at = null, shown = null;
   const save = saveButton(() => chart, () => ({ title: title(), real, name: file }));
-  const legend = el("p", { class: "legend" }, el("span", { class: "key up" }), "gains a place on track ",
-    el("span", { class: "key down" }), "loses one ", ...["SOFT", "MEDIUM", "HARD"].flatMap((name) =>
-      [el("span", { class: "dot", style: `background:${COLORS[name]}` }), `${name.toLowerCase()} `]),
-    el("span", { class: "cross" }, "×"), " out of the race", save);
+  const key = el("p", { class: "key" }, el("span", {}, el("i", {}, "▲"), "gains a place on track"), el("span", {}, el("i", {}, "▼"), "loses one"),
+    el("span", {}, el("i", { class: "out" }, "×"), "out of the race"), save);
+  const look = (one) => (one === car ? "mine" : one === marked ? "marked" : one === near ? "near" : "rest");
 
   function redraw() {
-    const width = Math.max(640, host.clientWidth), strip = 40 + rows.length * 24;
-    const height = window.innerHeight - strip - (document.body.classList.contains("clean") ? 210 : 300);
-    const at = layout(race, width, height), shown = visible(race, now);
-    const others = shown.order.filter((one) => one !== car).reverse();
+    const width = Math.max(560, host.clientWidth), strip = 44 + rows.length * 24;
+    const height = window.innerHeight - strip - (document.body.classList.contains("clean") ? Math.min(room, 210) : room);
+    at = layout(race, width, height, rows.length);
+    shown = visible(race, now);
+    const rank = { rest: 0, marked: 1, near: 2, mine: 3 };
+    const cars = [...shown.order].reverse().sort((a, b) => rank[look(a)] - rank[look(b)]);
     chart.setAttribute("viewBox", `0 0 ${width} ${Math.ceil(at.end + strip)}`);
     chart.setAttribute("aria-label", title());
-    chart.replaceChildren(
-      draw("defs", {}, draw("pattern", { id: "stripes", width: 7, height: 7, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" },
-        draw("rect", { width: 2.5, height: 7, fill: COLORS.flag }))),
-      ...drawTrack(shown, at), ...drawEdges(race, shown, at, car, circuit, width).flat(Infinity).filter(Boolean),
-      ...others.map((one) => drawCar(race, shown, at, one, false, nameOf(one, circuit))),
-      drawCar(race, shown, at, car, true, nameOf(car, circuit)),
-      ...drawPasses(toldUntil(race, moments, car, now), at), ...drawStrips(shown, at, car, rows).flat(Infinity));
+    chart.replaceChildren(definitions(id, at, width), ...drawTrack(shown, at, id), ...drawFrame(race, at, width).flat(Infinity),
+      ...cars.map((one) => drawCar(race, shown, at, one, look(one), id)),
+      ...drawPasses(toldUntil(race, moments, car, now), at), ...drawTags(shown, at, look, circuit, id),
+      ...drawStrips(shown, at, car, rows).flat(Infinity), over);
   }
+
+  // The line under the mouse: the closest one on the closest lap.
+  function find(event) {
+    const box = chart.getBoundingClientRect(), scale = chart.viewBox.baseVal.width / box.width;
+    const [x, y] = [(event.clientX - box.left) * scale, (event.clientY - box.top) * scale];
+    if (y < at.top || y > at.end || x < at.left - 8 || !shown.leader) return null;
+    const lap = Math.max(0, Math.min(shown.leader, Math.round(((x - at.left) / (at.x(race.laps) - at.left)) * race.laps)));
+    if (x > at.x(shown.leader) + 10) return x > at.x(shown.leader) + at.right ? null : { car: shown.order[Math.floor((y - at.top) / at.row)], lap: null };
+    const placed = Object.keys(shown.position).map(Number).filter((one) => shown.position[one].length >= lap)
+      .map((one) => ({ car: one, lap, place: lap ? shown.position[one][lap - 1] : race.grid[one] }));
+    return placed.reduce((best, one) => (!best || Math.abs(at.y(one.place) - y) < Math.abs(at.y(best.place) - y) ? one : best), null);
+  }
+  function move(event) {
+    const found = find(event);
+    if ((found?.car ?? null) !== near) { near = found?.car ?? null; redraw(); }
+    chart.style.cursor = found && onpick ? "pointer" : "";
+    if (!found) { over.replaceChildren(); return hideTip(); }
+    const lap = Math.min(found.lap ?? shown.leader, shown.position[found.car].length);
+    const place = lap ? shown.position[found.car][lap - 1] : race.grid[found.car], x = at.x(lap);
+    over.replaceChildren(draw("line", { x1: x, x2: x, y1: at.top - 4, y2: at.end, stroke: COLORS.quiet, opacity: 0.6 }),
+      draw("circle", { cx: x, cy: at.y(place), r: 5, fill: COLORS.ground, stroke: found.car === car ? COLORS.driver : COLORS.ink, "stroke-width": 2 }));
+    const fitted = shown.stops[found.car].findLast((one) => one <= lap), compound = shown.compound[found.car][Math.max(0, lap - 1)];
+    const gap = lap ? gapOf(found.car, lap) : null, out = shown.out.includes(found.car) && lap === shown.position[found.car].length;
+    showTip(event, nameOf(found.car, circuit), [["Lap", lap || "Grid"], ["Position", ordinal(place)], gap && ["Gap", gap],
+      compound && ["Tyres", compound.toLowerCase()], lap && fitted ? ["Fitted", `lap ${fitted}`] : null, lap && race.track[lap - 1] ? ["Track", TRACK[race.track[lap - 1]]] : null, out && ["", "Out of the race"]]);
+  }
+  function leave() {
+    hideTip();
+    over.replaceChildren();
+    if (near !== null) { near = null; redraw(); }
+  }
+  chart.addEventListener("pointermove", move);
+  chart.addEventListener("pointerleave", leave);
+  if (onpick) chart.addEventListener("click", (event) => { const found = find(event); if (found) onpick(found.car); });
+
   const watch = new ResizeObserver(redraw);
-  host.append(chart, legend);
+  host.append(chart, key);
   watch.observe(host);
   return {
     host,
     // Between two lines crossed nothing changes, so nothing is drawn again.
     show(moment, more = []) {
-      const shown = visible(race, moment), key = JSON.stringify([shown.done, shown.out, more]);
+      const known = visible(race, moment), state = JSON.stringify([known.done, known.out, more]);
       now = moment;
       rows = more;
-      if (host.isConnected && key !== drawn) { drawn = key; redraw(); }
+      if (host.isConnected && state !== drawn) { drawn = state; redraw(); }
     },
-    close: () => watch.disconnect(),
+    mark(one) { marked = one; if (host.isConnected) redraw(); },
+    close: () => { watch.disconnect(); hideTip(); },
   };
 }
 
@@ -181,11 +258,13 @@ export function player({ steps, last, value, speeds, speed, label, onmove }) {
   let now = value, before = null, playing = false;
   const slider = el("input", { type: "range", min: steps[0], max: last, step: "any", value, "aria-label": "Moment of the race",
     oninput: () => move(Number(slider.value)) });
-  const button = el("button", { class: "play", onclick: () => toggle() }, "Play");
+  const button = el("button", { type: "button", class: "play", onclick: () => toggle() }, icon("play"), "Play");
   const said = el("output", {}, label(now));
+  const fill = () => slider.style.setProperty("--done", `${(100 * (now - steps[0])) / (last - steps[0])}%`);
   function move(next) {
     now = Math.max(steps[0], Math.min(last, next));
     slider.value = now;
+    fill();
     said.textContent = label(now);
     onmove(now);
   }
@@ -199,7 +278,7 @@ export function player({ steps, last, value, speeds, speed, label, onmove }) {
   function toggle(on = !playing) {
     playing = on;
     before = null;
-    button.textContent = on ? "Pause" : "Play";
+    button.replaceChildren(icon(on ? "pause" : "play"), on ? "Pause" : "Play");
     if (on && now >= last) move(steps[0]);
     if (on) requestAnimationFrame(frame);
   }
@@ -215,10 +294,11 @@ export function player({ steps, last, value, speeds, speed, label, onmove }) {
   }
   document.addEventListener("keydown", key);
   const host = el("div", { class: "player" }, button,
-    el("button", { title: "Previous lap (left arrow)", "aria-label": "Previous lap", onclick: () => lap(-1) }, "‹"),
-    el("button", { title: "Next lap (right arrow)", "aria-label": "Next lap", onclick: () => lap(1) }, "›"),
+    el("button", { type: "button", class: "icon", title: "Previous lap (left arrow)", "aria-label": "Previous lap", onclick: () => lap(-1) }, icon("before")),
+    el("button", { type: "button", class: "icon", title: "Next lap (right arrow)", "aria-label": "Next lap", onclick: () => lap(1) }, icon("after")),
+    slider, said,
     el("select", { "aria-label": "Speed", onchange: (event) => { speed = Number(event.target.value); } },
-      speeds.map(([each, name]) => el("option", { value: each, selected: each === speed }, name))),
-    slider, said);
+      speeds.map(([each, name]) => el("option", { value: each, selected: each === speed }, name))));
+  fill();
   return { host, move, now: () => now };
 }

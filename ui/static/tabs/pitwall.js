@@ -7,8 +7,9 @@ import { trackMap } from "../track_map.js";
 const TRACKS = ["", "under a VSC", "behind a safety car"];
 
 export default async function open(context) {
-  const { view, stored, options, circuit, car, driver, notice, says, extra, note, run, change } = context;
+  const { view, stored, options, circuit, car, driver, notice, says, extra, note, run, tab } = context;
   notice(true);
+  view.append(el("p", { class: "says" }, tab.says));
   const { race, moments } = await ask("race", { calibration: options.calibration, car });
   const map = await ask("map", { calibration: options.calibration });
   const decisions = stored?.answer?.decisions || [];

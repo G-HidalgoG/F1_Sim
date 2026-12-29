@@ -54,9 +54,11 @@ ui/                        # visual interface: it imports from pitwall/, never t
   catalog.py               # circuits, drivers, and limits, read from the files
   options.py               # checks of the values received
   answers.py               # what each tab calculates
+  gaps.py                  # gaps of a simulated race, read from the simulator
   jobs.py                  # one calculation at a time
   store.py                 # results, with the fingerprint of the config and the code
-  static/                  # page, with one file per tab in tabs/
+  static/                  # page: style.css is the whole look, page.css the layout, tabs/ one file per tab
+  fonts/                   # two open fonts, with their licenses
 tests/                     # test_<module>.py, and test_environment.py
 ```
 
@@ -267,7 +269,7 @@ Build one block at a time, in the order they are listed (Block 13 goes between 5
 - **Depends on:** 16
 - **Context:** `specs/ui.md`, `specs/questions.md`, `specs/pitwall.md`
 - **Files:** `ui/`, `tests/test_ui.py`, `main.py`, `pitwall/io/races.py`, `pitwall/io/files.py`, `pitwall/io/openf1_source.py`, `pitwall/tracking.py`, `pitwall/monte_carlo.py`, `pitwall/story.py`, `configs/known_limits.yaml`, `pyproject.toml`, `README.md`
-- **Done when:** U1 to U9; each tab has been opened in a browser and corrected; and the other commands print the same as before.
+- **Done when:** U1 to U11; each tab has been opened in a browser and corrected; and the other commands print the same as before.
 - **Parallel subtasks (optional):** none
 
 Blocks 9 and 10 are independent of each other and can run in parallel. Blocks 16 and 17 do not depend on 7, 9, 10, or 12, nor these on them.
