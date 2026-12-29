@@ -46,6 +46,18 @@ export function named(words, circuit) {
 }
 export const nameOf = (car, circuit) => circuit.drivers.find((driver) => driver.car === car)?.name || `Car ${car}`;
 
+// What the user chose, remembered between visits. Without storage, it lasts as long as the page.
+const chosen = new Map();
+export function recall(name, allowed) {
+  let value = chosen.get(name);
+  try { value ??= localStorage.getItem(`pitwall-${name}`); } catch { /* the browser does not allow it */ }
+  return allowed.includes(value) ? value : allowed[0];
+}
+export function keep(name, value) {
+  chosen.set(name, value);
+  try { localStorage.setItem(`pitwall-${name}`, value); } catch { /* the browser does not allow it */ }
+}
+
 export async function ask(path, given) {
   const response = await fetch(`/api/${path}${given ? `?${new URLSearchParams(given)}` : ""}`);
   const found = await response.json();

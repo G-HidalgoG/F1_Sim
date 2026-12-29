@@ -9,8 +9,8 @@ from ui import catalog, store
 
 
 def of_race(calibration: str, pace: str, seed: int, scenario: int) -> dict:
-    """Seconds behind the leader, by car, at the end of each lap that it ran, and its positions, so that
-    the page can tell whether it is the race that it is showing."""
+    """Seconds behind the leader, by car, at the end of each lap that it ran, the second in which it ended
+    each lap, and its positions, so that the page can tell whether it is the race that it is showing."""
     made_with = tuple(store.fingerprint(calibration).values())
     return _of_race(calibration, pace, seed, scenario, made_with)
 
@@ -24,5 +24,6 @@ def _of_race(calibration, pace, seed, scenario, _made_with):
     cars = {int(car): mine for car, mine in table.groupby("car")}
     return {
         "gap": {car: mine["gap"].tolist() for car, mine in cars.items()},
+        "crossed": {car: mine["H"].tolist() for car, mine in cars.items()},
         "position": {car: mine["position"].astype(int).tolist() for car, mine in cars.items()},
     }
