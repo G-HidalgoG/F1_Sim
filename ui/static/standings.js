@@ -7,19 +7,21 @@ const MODES = ["gap", "interval"];
 const swapIcon = () => draw("svg", { class: "swap", viewBox: "0 0 12 12", "aria-hidden": "true" },
   draw("path", { d: "M3 4.5L6 1.5l3 3M3 7.5L6 10.5l3-3" }));
 
-// With `ages`, the laps of the tyres are in the row. With `follow`, the chosen driver is kept in sight.
-export function standings({ race, car, circuit, gaps, onpick, ages = false, follow = false }) {
+// With `ages`, the laps of the tyres are in the row. With `follow`, the list moves to the chosen driver, who never leaves it.
+// `more` are columns that are only seen when the panel is enlarged: a list of a head and a function of the car and `shown`.
+export function standings({ race, car, circuit, gaps, onpick, ages = false, follow = false, more = [] }) {
   let by = recall("gap-column", MODES), last = null;
   const toggle = el("button", { type: "button", class: "gap-toggle", onclick: flip });
   const head = el("div", { class: "timing-head" }, el("span", {}, "Pos"), el("span", {}, "Driver"), toggle,
-    el("span", { class: "tyre-head" }, "Tyre"), ages && el("span", { class: "age-head" }, "Age"));
+    el("span", { class: "tyre-head" }, "Tyre"), ages && el("span", { class: "age-head" }, "Age"), more.map(([title]) => el("span", { class: "more" }, title)));
   const list = el("ol", { class: ages ? "standings ages" : "standings", "aria-label": "Standings" });
   const host = el("div", { class: ages ? "timing ages" : "timing" }, head, list);
   let left = 0; // when the user last moved the list
   for (const name of ["wheel", "touchmove", "pointerdown"]) list.addEventListener(name, () => { left = Date.now(); }, { passive: true });
   function keepRow(row) {
     if (Date.now() - left < 6000) return;
-    const top = row.offsetParent === list ? row.offsetTop : row.offsetTop - list.offsetTop;
+    // Its own row sticks to the edge, so its place is that of the end of the one before.
+    const above = row.previousElementSibling, top = above ? above.offsetTop + above.offsetHeight - (above.offsetParent === list ? 0 : list.offsetTop) : 0;
     if (top < list.scrollTop || top + row.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = top - list.clientHeight / 2;
   }
   const rows = new Map(Object.keys(race.position).map(Number).map((one) => {
@@ -64,7 +66,7 @@ export function standings({ race, car, circuit, gaps, onpick, ages = false, foll
       const row = rows.get(one), button = row.firstElementChild, lap = shown.done[one], isOut = shown.out.includes(one);
       const fitted = tyres[one] || { compound: shown.compound[one][lap - 1] || (lap ? "UNKNOWN" : race.compound[one][0]), age: shown.age[one][lap - 1] ?? null };
       button.replaceChildren(el("span", {}, isOut ? "–" : i + 1), el("span", { class: "name" }, nameOf(one, circuit)),
-        el("span", { class: "gap" }, gapText(one, lap, isOut, shown.out)), tyre(fitted.compound), ages && el("span", { class: "age", title: "Laps on these tyres" }, fitted.age ?? ""));
+        el("span", { class: "gap" }, gapText(one, lap, isOut, shown.out)), tyre(fitted.compound), ...(ages ? [el("span", { class: "age", title: "Laps on these tyres" }, fitted.age ?? "")] : []), ...more.map(([, value]) => el("span", { class: "more" }, value(one, shown))));
       button.setAttribute("aria-expanded", one === marked);
       row.classList.toggle("gone", isOut);
       row.querySelector("dl")?.remove();

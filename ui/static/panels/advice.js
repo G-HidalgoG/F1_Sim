@@ -34,6 +34,12 @@ export default function (context) {
       el("div", { class: "team" }, el("p", { class: "facts" }, "The team"), el("p", { class: "did" }, known ? teamDid(one) : "Not known yet")),
       el("p", { class: "holds" }, holds(one), doubtful.length ? ` Estimated places: ${doubtful.join(", ")}.` : null,
         enough ? null : [el("b", { title: "It needed more simulated races than it may use" }, " Less sure than usual."), el("span", { class: "more" }, " It needed more simulated races than it may use.")]),
+      el("p", { class: "more facts state" }, `Decided when he was ${ordinal(one.position)}, on ${one.compound.toLowerCase()} tyres of ${one.age} laps`,
+        one.ahead_s === null ? ", with nobody ahead" : `, ${one.ahead_s.toFixed(1)} s behind the car ahead`, one.behind_s === null ? ", and nobody behind." : `, and ${one.behind_s.toFixed(1)} s ahead of the one behind.`),
+      el("div", { class: "more numbers past" }, el("table", {}, el("thead", {}, el("tr", {}, ["Lap", "Advice", "Points over", "The second option", "If passing were easier", "The team"].map((head) => el("th", {}, head)))),
+        el("tbody", {}, decisions.filter((each) => each.lap <= one.lap).reverse().map((each) => el("tr", {}, [each.lap, ACTIONS[each.advice.action],
+          each.advice.second === null ? "–" : `${signed(each.advice.gain)}${each.advice.small ? " ≈" : ""}`, each.advice.second === null ? "–" : ACTIONS[each.advice.second], ACTIONS[each.easy.action],
+          each === one && !known ? "–" : teamDid(each)].map((cell) => el("td", {}, cell))))))),
     ];
   }
   return panel;

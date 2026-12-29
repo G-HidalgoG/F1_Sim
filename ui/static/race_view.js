@@ -1,7 +1,7 @@
 // The race: laps across, positions down, the chosen driver highlighted, and what decided it marked on
 // it. A simulated race and a real one arrive in the same form. In a real one, `crossed` says in which
 // second each car ended each lap, and the moment to show is a second; in a simulated one, it is a lap.
-import { COLORS, draw, el, hideTip, icon, nameOf, ordinal, saveButton, showTip, text } from "./lib.js";
+import { COLORS, draw, el, hideTip, icon, nameOf, onResize, ordinal, saveButton, showTip, text, units } from "./lib.js";
 import { gapWords } from "./moment.js";
 
 const TRACK = { 1: "VSC", 2: "Safety car" };
@@ -58,9 +58,9 @@ const runs = (values) => {
 // With `fit`, all of it has to fit in that height, so its rows can be too low for the names of all the cars.
 function layout(race, width, height, rows, fit) {
   const cars = Object.keys(race.position).length;
-  const left = rows ? 104 : 60, right = 112, top = 46, row = Math.max(fit ? 6 : 17, Math.min(34, (height - top - 8) / cars)), low = row < 15;
+  const left = rows ? 104 : 60, right = 112, top = 42, row = Math.max(fit ? 6 : 17, Math.min(34, (height - top - 8) / cars)), low = row < 11.5;
   const x = (lap) => left + (lap / race.laps) * (width - left - right);
-  return { cars, left, right, top, row, low, strip: low ? 14 : 22, next: low ? 20 : 24, x, y: (place) => top + (place - 0.5) * row, end: top + cars * row };
+  return { cars, left, right, top, row, low, strip: low || fit ? 15 : 22, next: low || fit ? 20 : 24, x, y: (place) => top + (place - 0.5) * row, end: top + cars * row };
 }
 
 // Rounded between laps, exact on each lap.
@@ -73,17 +73,17 @@ function curve(points) {
 }
 
 function drawFrame(race, at, width) {
-  const small = { fill: COLORS.quiet, "font-size": 10, "font-weight": 500, "letter-spacing": "0.08em" };
+  const small = { fill: COLORS.quiet, "font-size": 11, "font-weight": 500, "letter-spacing": "0.08em" };
   const laps = Array.from({ length: Math.floor(race.laps / 10) + 1 }, (_, i) => i * 10).filter((lap) => race.laps - lap > 3).concat(race.laps);
   return [
     text(at.left - 14, at.top - 10, "POS", { ...small, "text-anchor": "end" }),
     text(at.left - 24, 13, "LAP", { ...small, "text-anchor": "end" }),
     Array.from({ length: at.cars }, (_, i) => draw("g", {},
       draw("line", { x1: at.left, x2: width - at.right, y1: at.y(i + 1), y2: at.y(i + 1), stroke: COLORS.rule, "stroke-width": 1, opacity: 0.45 }),
-      (!at.low || !i || (i + 1) % 5 === 0) && text(at.left - 14, at.y(i + 1) + 4, i + 1, { fill: COLORS.quiet, "text-anchor": "end", "font-size": 11 }))),
+      (!at.low || !i || (i + 1) % 5 === 0) && text(at.left - 14, at.y(i + 1) + 4, i + 1, { fill: COLORS.quiet, "text-anchor": "end", "font-size": 12 }))),
     laps.map((lap) => draw("g", {},
       draw("line", { x1: at.x(lap), x2: at.x(lap), y1: at.top - 4, y2: at.end, stroke: COLORS.rule, "stroke-dasharray": "2 5" }),
-      text(at.x(lap), 13, lap || "Grid", { fill: COLORS.quiet, "text-anchor": "middle", "font-size": 11 }))),
+      text(at.x(lap), 13, lap || "Grid", { fill: COLORS.quiet, "text-anchor": "middle", "font-size": 12 }))),
   ];
 }
 
@@ -93,7 +93,7 @@ function drawTrack(shown, at, id) {
     return draw("g", {},
       draw("rect", { x, y: at.top - 4, width: wide, height: at.end - at.top + 4, fill: value === 2 ? colour : `url(#${id}-stripes)`, opacity: value === 2 ? 0.2 : 0.42 }),
       draw("rect", { x, y: at.top - 6, width: wide, height: 3, rx: 1.5, fill: colour }),
-      text(x + wide / 2, at.top - 13, value === 2 ? (wide < 78 ? "SC" : "SAFETY CAR") : "VSC", { fill: colour, "text-anchor": "middle", "font-size": 10, "font-weight": 700, "letter-spacing": "0.06em" }));
+      text(x + wide / 2, at.top - 13, value === 2 ? (wide < 78 ? "SC" : "SAFETY CAR") : "VSC", { fill: colour, "text-anchor": "middle", "font-size": 11, "font-weight": 700, "letter-spacing": "0.06em" }));
   });
 }
 
@@ -118,7 +118,7 @@ function drawStop(x, y, compound, mine, rest) {
   if (!mine) return draw("circle", { cx: x, cy: y, r: rest ? 2.8 : 4.5, fill: COLORS.surface, stroke: COLORS[compound], "stroke-width": rest ? 1.5 : 2, "stroke-opacity": rest ? 0.75 : 1 });
   return draw("g", {}, draw("circle", { cx: x, cy: y, r: 13, fill: COLORS.surface }),
     draw("circle", { cx: x, cy: y, r: 9, fill: COLORS.ground, stroke: COLORS[compound], "stroke-width": 3 }),
-    text(x, y + 3.6, compound[0], { fill: COLORS[compound], "text-anchor": "middle", "font-size": 10, "font-weight": 800 }));
+    text(x, y + 3.6, compound[0], { fill: COLORS[compound], "text-anchor": "middle", "font-size": 11, "font-weight": 800 }));
 }
 
 // Passes on track of the chosen driver: up if it gains places, down if it loses them.
@@ -136,14 +136,14 @@ function drawPasses(moments, at) {
 // The names, as tags at the end of the lines, in the order of the race.
 function drawTags(shown, at, look, circuit, id) {
   if (!shown.leader) return [];
-  const last = at.x(shown.leader) + 14, high = at.low ? 18 : Math.min(22, at.row - 1);
+  const last = at.x(shown.leader) + 14, high = at.low ? 18 : Math.max(13, Math.min(22, at.row - 1)), size = Math.min(12, at.row - 1.5);
   return shown.order.map((one, i) => {
     if (at.low && look(one) === "rest") return null;
     const how = look(one), y = at.y(i + 1), name = nameOf(one, circuit), isOut = shown.out.includes(one);
     return draw("g", {},
-      how !== "rest" && draw("rect", { x: last, y: y - high / 2, width: name.length * 7.3 + 16, height: high, rx: high / 2,
+      how !== "rest" && draw("rect", { x: last, y: y - high / 2, width: name.length * size * 0.61 + 16, height: high, rx: high / 2,
         fill: how === "mine" ? `url(#${id}-accent-tag)` : COLORS.raised, stroke: how === "mine" ? "none" : how === "marked" ? COLORS.ink : COLORS.line }),
-      text(last + 8, y + 4, name, { "font-weight": how === "mine" ? 750 : 450, "data-car": one, opacity: isOut && how === "rest" ? 0.5 : 1,
+      text(last + 8, y + size / 3, name, { "font-size": size, "font-weight": how === "mine" ? 750 : 450, "data-car": one, opacity: isOut && how === "rest" ? 0.5 : 1,
         fill: how === "mine" ? COLORS["on-accent"] : how === "rest" ? COLORS.quiet : COLORS.ink,
         ...(how === "rest" && { stroke: COLORS.surface, "stroke-width": 4, "paint-order": "stroke" }) }));
   }).filter(Boolean);
@@ -151,19 +151,19 @@ function drawTags(shown, at, look, circuit, id) {
 
 // Rows under the chart, on the same laps: the tyres of the driver and whatever a tab adds.
 function drawStrips(shown, at, car, rows) {
-  const y = at.end + at.strip, name = { fill: COLORS.quiet, "text-anchor": "end", "font-size": 10 };
+  const y = at.end + at.strip, name = { fill: COLORS.quiet, "text-anchor": "end", "font-size": 11 };
   const tyres = runs(shown.compound[car].map((compound, i) => `${compound}:${shown.stops[car].filter((lap) => lap <= i + 1).length}`));
   return [
     text(at.left - 14, y + 4, "Tyres", name),
     tyres.map(({ value, first, last }) => {
       const compound = value.split(":")[0], x = at.x(first - 1) + 1.5, wide = Math.max(1, at.x(last) - at.x(first - 1) - 3);
       return draw("g", {}, draw("rect", { x, y: y - 8, height: 16, width: wide, rx: Math.min(8, wide / 2), fill: COLORS[compound], "fill-opacity": 0.16, stroke: COLORS[compound], "stroke-opacity": 0.75 }),
-        wide > 26 && text(x + 12, y + 3.6, compound[0], { fill: COLORS[compound], "text-anchor": "middle", "font-size": 10, "font-weight": 800 }),
-        wide > 110 && text(x + 24, y + 3.8, `laps ${first} to ${last}`, { fill: COLORS.quiet, "font-size": 10 }));
+        wide > 26 && text(x + 12, y + 3.6, compound[0], { fill: COLORS[compound], "text-anchor": "middle", "font-size": 11, "font-weight": 800 }),
+        wide > 110 && text(x + 24, y + 3.8, `laps ${first} to ${last}`, { fill: COLORS.quiet, "font-size": 11 }));
     }),
     rows.map(({ label, items, none }, i) => draw("g", {},
       text(at.left - 14, y + 4 + (i + 1) * at.next, label, name),
-      !items.length && none && text(at.x(0) + 2, y + 4 + (i + 1) * at.next, none, { fill: COLORS.quiet, "font-size": 10 }),
+      !items.length && none && text(at.x(0) + 2, y + 4 + (i + 1) * at.next, none, { fill: COLORS.quiet, "font-size": 11 }),
       items.map((item) => draw("circle", { cx: at.x(item.lap), cy: y + (i + 1) * at.next, r: 5,
         fill: item.hollow ? "none" : COLORS[item.compound], stroke: COLORS[item.compound], "stroke-width": 2 },
       draw("title", {}, item.title))))),
@@ -193,14 +193,14 @@ export function raceView({ race, moments, car, circuit, real, title, file, room 
   const look = (one) => (one === car ? "mine" : one === marked ? "marked" : one === near ? "near" : "rest");
 
   function redraw() {
-    const width = Math.max(560, host.clientWidth);
-    let strip = 44 + rows.length * 24;
-    const height = fit ? host.clientHeight - strip : window.innerHeight - strip - (document.body.classList.contains("clean") ? Math.min(room, 210) : room);
+    const width = Math.max(560, units(host.clientWidth));
+    let strip = fit ? 26 + rows.length * 20 : 44 + rows.length * 24;
+    const height = fit ? units(host.clientHeight) - strip : units(window.innerHeight) - strip - (document.body.classList.contains("clean") ? Math.min(room, 210) : room);
     if (fit && !host.clientHeight) return;
     at = layout(race, width, height, rows.length, fit);
     if (at.low) {
       strip = 26 + rows.length * 20;
-      at = layout(race, width, host.clientHeight - strip, rows.length, fit);
+      at = layout(race, width, units(host.clientHeight) - strip, rows.length, fit);
     }
     shown = visible(race, now);
     const rank = { rest: 0, marked: 1, near: 2, mine: 3 };
@@ -253,10 +253,9 @@ export function raceView({ race, moments, car, circuit, real, title, file, room 
   chart.addEventListener("pointerleave", leave);
   if (onpick) chart.addEventListener("click", (event) => { const found = find(event); if (found) onpick(found.car); });
 
-  const watch = new ResizeObserver(redraw);
   if (fit) host.append(chart);
   else host.append(chart, key);
-  watch.observe(host);
+  const watch = onResize(host, redraw);
   return {
     host, key,
     // Between two lines crossed nothing changes, so nothing is drawn again.

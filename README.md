@@ -69,7 +69,7 @@ Eight races take about 3 minutes and are only a trial: they are too few to compa
 
 ## Visual interface
 
-`python main.py ui` starts a server on your own computer, only for it, and opens the browser. It has three tabs: what has to happen for a driver to reach a target, with five of those races told lap by lap; full races, with the probability of each position; and the pitwall of a real race, a board of panels with the standings, the advice, the lap chart, the tyres, a map, and the options. The lap chart has the laps across and the positions down.
+`python main.py ui` starts a server on your own computer, only for it, and opens the browser. It has three tabs: what has to happen for a driver to reach a target, with five of those races told lap by lap; full races, with the probability of each position; and the pitwall of a real race, a board of panels with the standings, the advice, the lap chart, the tyres, a map, the options, an analysis lap by lap, and who he would meet if he stopped now. "Size", at the top, makes everything smaller or larger. The lap chart has the laps across and the positions down.
 
 - **The race view** has the standings on each lap next to the chart. Choosing a driver, there or on its line, shows its stops and lights up its line.
 - **Keys:** space plays and pauses, the arrows change lap, and Esc leaves the clean view, which hides the menus to record the screen.

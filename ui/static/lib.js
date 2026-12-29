@@ -10,6 +10,18 @@ export const still = () => matchMedia("(prefers-reduced-motion: reduce)").matche
 export const ACTIONS = ["Continue", "Stop for softs", "Stop for mediums", "Stop for hards"];
 export const FITS = [null, "SOFT", "MEDIUM", "HARD"];
 export const SOURCES = "Data: OpenF1 and Jolpica F1 (CC BY-NC-SA 4.0). Unofficial project.";
+// Pixels of the window, in the units of the charts: those of the page at its full size.
+export const units = (pixels) => (pixels * 16) / parseFloat(getComputedStyle(document.documentElement).fontSize);
+// Draws again when the chart changes its size, or the page does: the header is always there and grows with it.
+export function onResize(host, redraw) {
+  let seen = false;
+  const watch = new ResizeObserver(() => {
+    if (host.isConnected) { seen = true; redraw(); }
+    else if (seen) watch.disconnect();
+  });
+  for (const node of [host, document.querySelector(".top")]) watch.observe(node);
+  return watch;
+}
 const SVG = "http://www.w3.org/2000/svg";
 
 function make(node, attributes, children) {
@@ -34,6 +46,11 @@ export function percent(share) {
 export function ordinal(n) {
   const ending = [11, 12, 13].includes(n % 100) ? "th" : { 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th";
   return `${n}${ending}`;
+}
+// Seconds of a lap, as 1:40.207, or as 1:40.2 with one digit.
+export function clock(seconds, digits = 3) {
+  const rounded = Number(seconds.toFixed(digits)), minutes = Math.floor(rounded / 60);
+  return `${minutes}:${(rounded - 60 * minutes).toFixed(digits).padStart(3 + digits, "0")}`;
 }
 export const signed = (value) => (value === null ? "" : `${value.toFixed(2).startsWith("-") && Number(value.toFixed(2)) ? "−" : "+"}${Math.abs(value).toFixed(2)}`);
 
@@ -85,6 +102,7 @@ export const field = (label, control) => el("label", { class: "field" }, el("spa
 const ICONS = {
   play: "M5 3l8 5-8 5z", pause: "M5 3v10M11 3v10", before: "M10 3L5 8l5 5", after: "M6 3l5 5-5 5",
   grow: "M9.5 2.5h4v4M13 3L9.5 6.5M6.5 13.5h-4v-4M3 13l3.5-3.5", shrink: "M13 6.5H9.5V3M9.5 6.5l4-4M3 9.5h3.5V13M6.5 9.5l-4 4",
+  slower: "M4 6l4 4 4-4", faster: "M4 10l4-4 4 4",
   save: "M8 2v8M4.5 7L8 10.5 11.5 7M3 13.5h10",
 };
 export const icon = (name) => draw("svg", { viewBox: "0 0 16 16", "aria-hidden": "true" }, draw("path", { d: ICONS[name] }));

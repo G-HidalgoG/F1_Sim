@@ -1,5 +1,5 @@
 // What has to happen for a driver to reach a target: the answer, the events, and five races to look at.
-import { COLORS, TARGETS, ask, choice, countUp, draw, el, field, hideTip, ordinal, percent, saveButton, showTip, still, text } from "../lib.js";
+import { COLORS, TARGETS, ask, choice, countUp, draw, el, field, hideTip, onResize, ordinal, percent, saveButton, showTip, still, text, units } from "../lib.js";
 import { gapsAt } from "../moment.js";
 import { player, raceView, toldUntil, visible } from "../race_view.js";
 import { standings } from "../standings.js";
@@ -95,8 +95,8 @@ function eventChart(some, says, title) {
   const host = el("div", { class: "chart" }), chart = draw("svg", { role: "img", "aria-label": `${title}: events by importance` });
   host.append(chart);
   function redraw() {
-    const width = Math.max(420, host.clientWidth), left = 284, right = 136, row = 34, top = 38, x = (share) => left + share * (width - left - right);
-    const end = top + some.length * row, small = { fill: COLORS.quiet, "font-size": 10 };
+    const width = Math.max(420, units(host.clientWidth)), left = 284, right = 136, row = 34, top = 38, x = (share) => left + share * (width - left - right);
+    const end = top + some.length * row, small = { fill: COLORS.quiet, "font-size": 11 };
     const rows = some.map((event, i) => {
       const y = top + (i + 0.5) * row, name = says(event.event).replace(" in the ", ", ");
       const ink = event.clear ? COLORS.ink : COLORS.line, quiet = event.clear ? COLORS.quiet : COLORS.line, colour = event.clear ? COLORS.driver : COLORS.line;
@@ -120,7 +120,7 @@ function eventChart(some, says, title) {
     chart.setAttribute("viewBox", `0 0 ${width} ${end}`);
     chart.replaceChildren(...axis, ...heads, ...rows);
   }
-  new ResizeObserver(redraw).observe(host);
+  onResize(host, redraw);
   return host;
 }
 

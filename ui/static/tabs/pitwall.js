@@ -11,11 +11,12 @@ import tyres from "../panels/tyres.js";
 import stopNow from "../panels/stop_now.js";
 import map from "../panels/map.js";
 import options from "../panels/options.js";
+import analysis from "../panels/analysis.js";
 
 const COLUMNS = [
-  [standings],
-  [advice, laps, [tyres, stopNow]],
-  [map, options],
+  [standings, tyres],
+  [advice, laps, analysis],
+  [map, options, stopNow],
 ];
 const TRACKS = ["Green", "VSC", "Safety car"];
 const SPEEDS = [[1, "Real speed"], [10, "10× speed"], [30, "30× speed"], [60, "60× speed"], [200, "200× speed"]];
@@ -26,13 +27,13 @@ const gridTarget = (place) => (TARGETS.find(([target]) => positionOf(target) ===
 export default async function open(context) {
   const { view, stored, circuit, car, notice, extra, note, bar } = context, { calibration } = context.options;
   notice(true);
-  const [{ race, moments }, places] = await Promise.all([ask("race", { calibration, car }), ask("map", { calibration })]);
+  const [{ race, moments }, places, lapTimes] = await Promise.all([ask("race", { calibration, car }), ask("map", { calibration }), ask("laps", { calibration })]);
   // A result from before the options that are too close were stored cannot be shown.
   const decisions = (stored?.answer?.decisions || []).filter((one) => one.advice.close);
   const starts = startsOf(race, car), last = Math.max(...Object.values(race.crossed).map((seconds) => seconds.at(-1)));
-  let target = extra.target || gridTarget(race.grid[car]), later = false, marked = null, written = null, noted = null;
+  let target = extra.target || gridTarget(race.grid[car]), exits = null, later = false, marked = null, written = null, noted = null;
 
-  const about = { ...context, race, moments, map: places, decisions, target: () => target,
+  const about = { ...context, race, moments, map: places, laps: lapTimes, exits: () => exits, decisions, target: () => target,
     setTarget: (value) => { target = value; note({ target }); again(); },
     pick: (one) => { marked = one === marked ? null : one; again(); },
     toggleLater: (on) => { later = on; again(); } };
@@ -61,4 +62,6 @@ export default async function open(context) {
   if (stored?.error) view.append(el("p", { class: "wrong" }, stored.error));
   view.append(wall.host);
   show(play.now());
+  // They can take some seconds the first time: the rest does not wait for them.
+  if (decisions.length) ask("exits", { calibration, car }).then((found) => { exits = found || {}; }).catch(() => { exits = {}; }).finally(() => { if (view.isConnected) again(); });
 }

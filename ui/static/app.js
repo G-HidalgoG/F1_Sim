@@ -1,5 +1,6 @@
 // The header, the options, the address, the calculation that is running, and which tab is open. Each tab is a file in
 // tabs/ with an `open(context)` function, which draws into `context.view`.
+import { sizeControl } from "./size.js";
 import { ask, choice, el, field, hideTip, named, nameOf, send } from "./lib.js";
 
 const $ = (id) => document.getElementById(id);
@@ -185,6 +186,7 @@ function clean(on) {
   requestAnimationFrame(() => document.querySelector(".has-story .story")?.scrollIntoView());
 }
 
+$("clean").before(sizeControl());
 $("clean").addEventListener("click", () => clean(true));
 document.addEventListener("keydown", (event) => { if (event.key === "Escape") { clean(false); $("limits").open = false; } });
 window.addEventListener("hashchange", route);

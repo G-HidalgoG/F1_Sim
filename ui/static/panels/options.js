@@ -4,12 +4,14 @@ import { ACTIONS, FITS, TARGETS, choice, el, icon, positionOf, tyre } from "../l
 export default function ({ circuit, target, setTarget, decisions }) {
   const body = el("div", { class: "choices" });
   const goal = el("label", { class: "goal" }, "Chance of", choice(TARGETS, target(), setTarget));
-  return { name: "options", title: "Options", body, tall: true,
+  return { name: "options", title: "Options", body,
     show({ one, finished }) {
       if (!one || finished) return body.replaceChildren(el("p", { class: "facts" }, decisions.length ? "There is nothing to decide now." : "They come with the advice."));
       body.replaceChildren(el("div", { class: "heads" }, goal, el("span", {}, "Points lost")),
         el("ol", {}, rows(one, Math.min(positionOf(target()), circuit.drivers.length))), el("p", { class: "close" }, closest(one)),
-        el("p", { class: "facts about" }, "Averages of the simulated ends of the race after each action, up to 4,000. The points are those of the championship, plus 0.1 for each place."));
+        el("table", { class: "more numbers" }, el("thead", {}, el("tr", {}, ["Chance of", "Win", "Podium", "Points", "Finishing"].map((head) => el("th", {}, head)))),
+          el("tbody", {}, Object.entries(one.chances).map(([action, shares]) => el("tr", {}, el("td", {}, ACTIONS[action]), [1, 3, 10, shares.length].map((place) => el("td", {}, `${(100 * shares[Math.min(place, shares.length) - 1]).toFixed(1)}%`)))))),
+        el("p", { class: "facts about more" }, "Averages of the simulated ends of the race after each action, up to 4,000. The points are those of the championship, plus 0.1 for each place."));
     } };
 }
 

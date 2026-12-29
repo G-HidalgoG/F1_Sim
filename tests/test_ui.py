@@ -13,11 +13,11 @@ import pandas as pd
 import pytest
 from test_monte_carlo import load_main
 
-from pitwall import explain, monte_carlo, story, tracking
+from pitwall import calibration, explain, monte_carlo, policies, story, tracking
 from pitwall.core_numba import simulate
 from pitwall.engines import rollout
 from pitwall.io import files, races
-from ui import answers, catalog, options, server, store, tabs
+from ui import analysis, answers, catalog, options, server, store, tabs
 from ui.jobs import Busy, Jobs
 
 AUSTIN = "2026_austin"
@@ -673,6 +673,174 @@ def test_u13_the_table_of_simulate_in_the_order_of_the_grid(tmp_path):
 def test_u14_gap_and_interval_with_lapped_and_retired_cars(tmp_path):
     run_in_page(tmp_path, GAPS)
 
+
+@needs_node
+def test_u12_no_false_or_undefined_in_the_standings_and_a_dash_without_gaps(tmp_path):
+    """With a page of a few lines, that joins what is written in it as a browser does."""
+    race = answers.real_race(AUSTIN, CAR)["race"]
+    run_in_page(tmp_path, STANDINGS, race=race)
+
+
+STANDINGS = """
+import { readFileSync } from "fs";
+import assert from "assert";
+import { standings } from "./standings.js";
+import { visible } from "./race_view.js";
+import { gapsAt } from "./moment.js";
+class Piece {
+  children = []; attributes = {}; classList = { toggle() {} };
+  append(...some) { this.children.push(...some.map((one) => (one instanceof Piece ? one : String(one)))); }
+  replaceChildren(...some) { this.children = []; this.append(...some); }
+  insertBefore(one) { this.children = this.children.filter((other) => other !== one).concat(one); }
+  setAttribute(name, value) { this.attributes[name] = value; }
+  addEventListener(name, act) { this[name] = act; }
+  querySelector() { return null; }
+  get firstElementChild() { return this.children.find((one) => one instanceof Piece); }
+  get words() { return this.children.map((one) => (one instanceof Piece ? one.words : one)).join(" "); }
+}
+globalThis.document = { createElement: () => new Piece(), createElementNS: () => new Piece() };
+globalThis.matchMedia = () => ({ matches: true });
+const race = JSON.parse(readFileSync("race.json")), circuit = { drivers: [] };
+const now = race.crossed[63][39], lapped = [], show = (options) => {
+  const table = standings({ race, car: 63, circuit, onpick() {}, ...options });
+  table.show(visible(race, now), 63);
+  assert(!/false|undefined|null|NaN|object/.test(table.host.words), table.host.words);
+  return table;
+};
+for (const ages of [false, true]) {
+  const known = show({ ages, gaps: (car, lap, out) => gapsAt(race.crossed, car, lap, out) });
+  assert.match(known.host.words, /Leader.*\\+1 lap.*Out, lap 35.*Out, lap 24/);
+  known.host.children[0].children.find((one) => one.click).click(); // the header of the gap
+  assert.match(known.host.words, /Interval/);
+  assert(!known.host.words.includes("Leader"));
+  known.host.children[0].children.find((one) => one.click).click();
+  const rows = show({ ages, gaps: () => null }).host.children[1].children;
+  assert.strictEqual(rows.filter((row) => row.children[0].children[2].words === "–").length, 20); // and two are out
+}
+"""
+
+# U15
+
+
+def test_u15_the_exit_is_the_one_of_the_engine(results, monkeypatch):
+    """Same place and same neighbours as the stored decisions take from `after_pitting`, and gaps from the same state.
+    Lap 23 is under green and lap 52 under a VSC, when a stop costs less."""
+    moments, some = tracking.decision_moments, [23, 40, 52]
+    raw, config, _ = races.load_before_race(AUSTIN, files.load_config(AUSTIN))
+    cars, every = list(config["lap_time"]["base"]["cars"]), moments(raw, CAR)
+    mean = policies.mean_parameters(config, 56)
+    kept, losses = {}, {}
+    for lap in some:
+        known = tracking.known_at(raw, every[lap])
+        table = calibration.build_lap_table(AUSTIN, known)
+        state = tracking.track(known, table, cars, CAR, lap, every, mean).state
+        losses[lap] = mean.typical_loss[0, state.z[0]]
+        kept[lap] = analysis.around(state, cars, CAR, losses[lap])
+        out = tracking.after_pitting(state, cars.index(CAR), losses[lap], cars)
+        place = {one["place"]: one["car"] for one in kept[lap]}
+        mine = next(one for one in kept[lap] if one["car"] == CAR)
+        assert (mine["place"], mine["gap"]) == (out["position"], 0)
+        assert (place.get(mine["place"] - 1), place.get(mine["place"] + 1)) == (out["ahead"], out["behind"])
+        for one in kept[lap]:
+            own, other = state.H[0, cars.index(CAR)], state.H[0, cars.index(one["car"])]
+            assert one["car"] == CAR or one["gap"] == pytest.approx(other - own - losses[lap])
+            assert state.alive[0, cars.index(one["car"])]
+    assert losses[52] < losses[23] == losses[40]
+    whole = Laps(every, some)
+    monkeypatch.setattr(tracking, "decision_moments", lambda raw, car: whole)
+    found = analysis.exits(AUSTIN, CAR)
+    assert found == {str(lap): files.json_ready(kept[lap]) for lap in some}
+    assert analysis.exits(AUSTIN, CAR) == found  # the second time, from the disk
+    assert store.latest("exits") == [{"calibration": AUSTIN, "car": str(CAR)}]
+
+
+def test_u15_the_clean_laps_are_those_of_the_stored_race():
+    found, table = analysis.laps(AUSTIN), files.load_lap_table(AUSTIN).set_index(["car", "lap"])
+    for car, laps in found.items():
+        for lap, (seconds, clean) in enumerate(zip(laps["time"], laps["clean"]), 1):
+            row = table.loc[(car, lap)]
+            assert seconds == row["lap_time_s"]
+            assert clean == (lap > 1 and row["track_status"] == "green" and not row["pit_entry"] and not row["pit_exit"])
+    # Russell: enters the pits on lap 22, leaves them on 23, a VSC on 2 and from 51 to 53, and yellow flags.
+    assert [lap for lap in range(1, 57) if not found[CAR]["clean"][lap - 1]] == [
+        *(1, 2, 3, 4, 22, 23, 25, 50, 51, 52, 53)
+    ]
+
+
+@needs_node
+def test_u15_the_analysis_of_a_real_race(tmp_path):
+    found = answers.real_race(AUSTIN, CAR)
+    table = files.load_lap_table(AUSTIN)
+    pace = {}
+    for lap, last in ((21, [19, 20, 21]), (24, [24]), (40, [38, 39, 40])):  # on 24, only one since his stop
+        mine = table[(table["car"] == CAR) & table["lap"].isin(last)]
+        pace[lap] = {"mean": mine["lap_time_s"].mean(), "last": mine["lap_time_s"].iloc[-1], "few": len(last) < 3}
+    run_in_page(tmp_path, ANALYSIS, race=found["race"], laps=analysis.laps(AUSTIN), pace=pace)
+
+
+ANALYSIS = """
+import { readFileSync } from "fs";
+import assert from "assert";
+import { visible } from "./race_view.js";
+import { battle, lastLap, lostByLap, meeting, paceOf } from "./analysis.js";
+import { inWords } from "./panels/stop_now.js";
+import { clock } from "./lib.js";
+const [race, laps, pace] = ["race", "laps", "pace"].map((name) => JSON.parse(readFileSync(`${name}.json`)));
+const near = (a, b) => assert(Math.abs(a - b) < 1e-6, `${a} ${b}`);
+const after = (car, lap) => visible(race, race.crossed[car][lap - 1]);
+
+// Three laps, against the stored data.
+for (const [lap, { mean, last, few }] of Object.entries(pace)) {
+  const found = paceOf({ laps, shown: after(63, Number(lap)), car: 63 });
+  near(found.seconds, mean);
+  assert.strictEqual(found.few, few);
+  assert.deepStrictEqual(lastLap({ laps, shown: after(63, Number(lap)), car: 63 }), { seconds: last, clean: true });
+}
+// The stop, its out lap, and the VSC are not clean, and do not count for the pace.
+for (const lap of [22, 23, 52]) assert.strictEqual(lastLap({ laps, shown: after(63, lap), car: 63 }).clean, false);
+assert.strictEqual(paceOf({ laps, shown: after(63, 23), car: 63 }), null);
+assert.deepStrictEqual(paceOf({ laps, shown: after(63, 53), car: 63 }).times, [47, 48, 49].map((lap) => laps[63].time[lap - 1]));
+
+// The battle, with a car that is lapped and one that retires, and nothing from later.
+const end = Math.max(...Object.values(race.crossed).flat());
+for (const car of [63, 5, 43]) for (let i = 0; i <= 40; i++) {
+  const now = (end * i) / 40, cut = structuredClone(race), times = structuredClone(laps);
+  for (const other of Object.keys(race.crossed)) race.crossed[other].forEach((second, lap) => {
+    if (second > now) { cut.crossed[other][lap] = 1e9 + lap; times[other].time[lap] = 1; times[other].clean[lap] = true; }
+  });
+  const whole = battle({ race, car, now });
+  assert.deepStrictEqual(battle({ race: cut, car, now }), whole);
+  const shown = visible(race, now);
+  for (const other of Object.keys(race.crossed)) for (const of of [paceOf, lastLap])
+    assert.deepStrictEqual(of({ laps: times, shown, car: other }), of({ laps, shown, car: other }));
+  whole.forEach(({ lap, ahead, behind, stop }) => {
+    if (ahead) assert.strictEqual(race.position[ahead.car][lap - 1], race.position[car][lap - 1] - 1);
+    if (behind) assert.strictEqual(race.position[behind.car][lap - 1], race.position[car][lap - 1] + 1);
+    assert.strictEqual(stop, race.stops[car].includes(lap));
+  });
+}
+assert.strictEqual(battle({ race, car: 43, now: Infinity }).length, 35);
+
+// The cars that he would meet. The retired one has no later lap, and keeps what was known.
+const shown = after(63, 21), exit = [{ car: 81, place: 9, gap: -3.5 }, { car: 63, place: 10, gap: 0 }, { car: 10, place: 11, gap: 0.3 }];
+const rows = meeting({ exit, laps, shown, car: 63 }), mean = (car) => paceOf({ laps, shown, car }).seconds;
+near(rows[0].slower, mean(81) - mean(63));
+assert.strictEqual(rows[1].slower, null);
+assert.strictEqual(rows[2].age, shown.age[10].at(-1));
+const circuit = { drivers: [{ car: 81, name: "Ahead" }, { car: 63, name: "Him" }, { car: 10, name: "Behind" }] };
+const size = Math.abs(rows[0].slower).toFixed(1);
+assert.strictEqual(inWords(rows, circuit), `Comes out 10th, 3.5 s behind Ahead, who is ${size} s per lap ${rows[0].slower > 0 ? "slower" : "faster"}.`);
+assert.match(inWords(rows.slice(1).map((one) => ({ ...one, place: one.place - 9 })), circuit), /^Comes out 1st, 0.3 s ahead of Behind, who/);
+assert.match(inWords([{ ...rows[0], slower: null }, rows[1]], circuit), /cannot be compared yet/);
+
+// The points that each option loses.
+const advice = (at, values, close) => ({ lap: at, at, advice: { action: 0, values, close } });
+const lost = lostByLap([advice(1, [5, 4.95, 3, null], [1]), advice(2, [1, 2, 3, 4], [])], 1);
+assert.strictEqual(lost.length, 1);
+near(lost[0].lost[1], 0.05);
+assert.deepStrictEqual([lost[0].lost[0], lost[0].lost[3], lost[0].close], [0, null, [1]]);
+assert.deepStrictEqual([clock(100.207), clock(99.96, 1), clock(119.96, 1), clock(61.04, 1)], ["1:40.207", "1:40.0", "2:00.0", "1:01.0"]);
+"""
 
 ORDER = """
 import assert from "assert";

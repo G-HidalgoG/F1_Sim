@@ -1,5 +1,5 @@
 // Full races from the grid: how likely each position is for every driver.
-import { COLORS, choice, countUp, draw, el, field, hideTip, keep, nameOf, ordinal, percent, recall, saveButton, showTip, text } from "../lib.js";
+import { COLORS, choice, countUp, draw, el, field, hideTip, keep, nameOf, onResize, ordinal, percent, recall, saveButton, showTip, text, units } from "../lib.js";
 
 const ORDERS = [["finish", "Expected finish"], ["grid", "Starting grid"]];
 const gridOf = (car, circuit) => circuit.drivers.find((one) => one.car === car)?.grid ?? null;
@@ -72,12 +72,13 @@ const SUMS = [["Win", "win"], ["Podium", "podium"], ["Points", "in_points"], ["F
 
 function heatMap(cars, n, { circuit, car, change }, order) {
   const host = el("div", { class: "chart" }), chart = draw("svg", { role: "group", "aria-label": "Chance of each final position, in %" });
-  const size = cars[0].positions.length, gridX = 142, left = 168, row = innerHeight < 900 ? 25 : 28, top = 30, best = most(cars);
-  const small = { fill: COLORS.quiet, "text-anchor": "middle", "font-size": 11 };
+  const size = cars[0].positions.length, gridX = 142, left = 168, top = 30, best = most(cars);
+  const small = { fill: COLORS.quiet, "text-anchor": "middle", "font-size": 12 };
   host.append(chart);
 
   function redraw() {
-    const width = Math.max(980, host.clientWidth), sum = Math.min(72, width * 0.046), out = 52, end = width - 8 - SUMS.length * sum - 20;
+    const width = Math.max(980, units(host.clientWidth)), sum = Math.min(72, width * 0.046), out = 52, end = width - 8 - SUMS.length * sum - 20;
+    const row = units(innerHeight) < 900 ? 25 : 28;
     const cell = (end - out - 14 - left) / size, places = left + size * cell, high = top + cars.length * row;
     const cellAt = (one, share, x, wide, y, rows) => draw("g", { onpointermove: (event) => showTip(event, nameOf(one.car, circuit), rows), onpointerleave: hideTip },
       // The same ground under all of them, so that the scale is the same in the chosen row.
@@ -102,6 +103,6 @@ function heatMap(cars, n, { circuit, car, change }, order) {
     chart.replaceChildren(text(gridX, 17, "Grid", small), ...cars[0].positions.map((_, i) => text(left + (i + 0.5) * cell, 17, i + 1, small)), text(places + 14 + out / 2, 17, "Out", { ...small, fill: COLORS.ink, "font-weight": 700 }),
       ...SUMS.map(([title], i) => text(end + 20 + (i + 0.5) * sum, 17, title, small)), ...rows);
   }
-  new ResizeObserver(redraw).observe(host);
+  onResize(host, redraw);
   return { host, redraw };
 }
