@@ -303,22 +303,52 @@
 .comes-out .mine { font-weight: 700; background: var(--mine); border-radius: var(--r1); box-shadow: inset 0.1875rem 0 0 var(--driver); }
 .comes-out .mine .name { color: var(--driver); }
 .comes-out .laps { grid-column: 2 / -1; text-align: left !important; }
+.tile.grown .comes-out li.more { display: grid; }
+.tile.grown > .comes-out { overflow: auto; }
 .tile.grown > :is(.advice, .choices, .fitted, .comes-out) { --t11: 1.1875rem; --t12: 1.3125rem; --t14: 1.4375rem; --t16: 1.5rem; align-content: start; gap: var(--s4) var(--s5); }
 .tile.grown > :is(.choices, .fitted, .comes-out) { max-width: 84rem; }
 
-/* Analysis: a chart on the same laps as the one above, or the text */
+/* Analysis: battle table + enlarged lap-times & gaps charts, advice chart, or story */
 .tile[data-panel=map] { min-height: 10rem; }
 .tile[data-panel=analysis] { flex: 0.62 1 0; }
 .tile .switch button { height: 1.375rem; }
 .tile .switch { padding: 0.125rem; }
-.analysis { position: relative; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
-.analysis .plot { position: relative; min-height: 0; overflow: hidden; }
-.analysis .plot svg { position: absolute; inset: 0; height: 100%; }
+.analysis { position: relative; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); gap: var(--s1); }
+.analysis .plot, .analysis .pace-plot { position: relative; min-height: 0; overflow: hidden; }
+.analysis .plot svg, .analysis .pace-plot svg { position: absolute; inset: 0; height: 100%; }
+.analysis:not([data-tab=battle]) .around, .analysis:not([data-tab=battle]) .pace-plot { display: none !important; }
+.tile:not(.grown) .analysis[data-tab=battle] .plot { display: none; }
+.analysis[data-tab=battle] > .facts { color: var(--ink); font-weight: 600; }
+.analysis .around { min-height: 0; }
+.battle-list { margin: 0 -0.375rem; padding: 0; list-style: none; font: 450 var(--t12)/1.55 var(--mono); font-stretch: 75%; font-variant-numeric: tabular-nums; }
+.battle-list li { display: grid; grid-template-columns: 1.5em minmax(0, 1fr) 4.2em 4.1em 4.6em 6.8em 2.1em 2em; align-items: center; gap: 0 0.45em; padding: 0.08rem 0.375rem; border-top: 1px solid var(--hair); }
+.battle-list li > :nth-child(n + 3) { text-align: right; }
+.battle-list li > :first-child, .battle-list .age { color: var(--quiet); }
+.battle-list .heads { border: 0; font-size: var(--t11); color: var(--quiet); }
+.battle-list .name { display: flex; align-items: center; gap: var(--s1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.battle-list .lapped { font-size: var(--t10); color: var(--quiet); border: 1px solid var(--edge); border-radius: var(--r1); padding: 0 0.25rem; line-height: 1.3; flex: none; }
+.battle-list .tyre { width: 1.15rem; height: 1.15rem; border-width: 0.125rem; justify-self: end; }
+.battle-list .dim { opacity: 0.45; }
+.battle-list .few { color: var(--quiet); }
+.battle-list .speed { white-space: nowrap; color: var(--quiet); }
+.battle-list :is(.slower, .faster) { color: var(--ink); }
+.battle-list .faster { font-weight: 700; }
+.battle-list .speed svg { display: inline-block; width: 0.8rem; height: 0.8rem; margin-right: 0.125rem; vertical-align: -0.1rem; fill: none; stroke: currentColor; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
+.battle-list .mine { font-weight: 700; background: var(--mine); border-radius: var(--r1); box-shadow: inset 0.1875rem 0 0 var(--driver); }
+.battle-list .mine .name { color: var(--driver); }
+.analysis .note-few { margin-top: 0.15rem; font-size: var(--t10); }
 .analysis:not([data-tab=story]) .told, .analysis[data-tab=story] > :not(.told) { display: none !important; }
 .analysis .told { grid-row: 1 / -1; min-height: 0; margin: 0; padding: 0; overflow: auto; font-size: var(--t12); }
 .analysis .told li { padding: 0.3rem var(--s2); }
-.tile.grown .analysis { grid-template-rows: auto minmax(0, 1fr) minmax(0, 0.8fr); }
-.analysis .numbers { overflow: auto; margin-top: var(--s3); }
+.tile.grown .analysis { grid-template-rows: auto minmax(0, 1fr) minmax(0, 0.8fr); gap: var(--s3); }
+.tile.grown .analysis[data-tab=battle] { grid-template: auto auto minmax(14rem, 1fr) minmax(0, 0.75fr) / minmax(0, 1fr) minmax(0, 1fr); gap: var(--s3) var(--s4); }
+.tile.grown .analysis[data-tab=battle] > .facts,
+.tile.grown .analysis[data-tab=battle] > .around,
+.tile.grown .analysis[data-tab=battle] > .numbers { grid-column: 1 / -1; }
+.tile.grown .analysis[data-tab=battle] > .around { max-width: 72rem; }
+.tile.grown .analysis[data-tab=battle] > .pace-plot { grid-column: 1; }
+.tile.grown .analysis[data-tab=battle] > .plot { grid-column: 2; }
+.analysis .numbers { overflow: auto; margin-top: var(--s2); }
 .numbers table, table.numbers { width: 100%; border-collapse: collapse; font: 450 var(--t11)/1.8 var(--mono); font-stretch: 75%; font-variant-numeric: tabular-nums; }
 .analysis .numbers table { max-width: 72rem; }
 .numbers :is(th, td) { padding: 0 var(--s3); text-align: right; border-top: 1px solid var(--hair); }
@@ -418,18 +448,19 @@
   [data-tab=pitwall] { height: auto; min-height: 0; }
   [data-tab=pitwall] .page { padding: var(--s2) var(--s3) 4rem; gap: var(--s3); }
   [data-tab=pitwall] #view, .view.pitwall { height: auto; }
-  [data-tab=pitwall] .options { position: sticky; top: 0; z-index: 10; flex-direction: column; align-items: stretch; gap: var(--s2); padding: var(--s2); background: var(--glass); backdrop-filter: blur(0.875rem); border-radius: var(--r2); }
-  [data-tab=pitwall] .options form { flex-direction: column; align-items: stretch; gap: var(--s2); }
-  [data-tab=pitwall] .options fieldset { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s1); padding: 0; border: 0; width: 100%; }
-  [data-tab=pitwall] .options fieldset select { width: 100%; height: 2.25rem; min-height: 2.25rem; padding: 0 1.25rem 0 var(--s2); font-size: var(--t11); }
-  [data-tab=pitwall] .player { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); width: 100%; }
-  [data-tab=pitwall] .player :is(.play, .icon) { width: 2.75rem; height: 2.75rem; min-height: 2.75rem; }
+  [data-tab=pitwall] .options { position: sticky; top: 0; z-index: 10; flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); padding: var(--s2); background: var(--glass); backdrop-filter: blur(0.875rem); border-radius: var(--r2); }
+  [data-tab=pitwall] .options form { display: contents; }
+  [data-tab=pitwall] .options fieldset { order: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s1); padding: 0; border: 0; width: 100%; }
+  [data-tab=pitwall] .options fieldset select { width: 100%; height: 2rem; min-height: 2rem; padding: 0 1.25rem 0 var(--s2); font-size: var(--t11); }
+  [data-tab=pitwall] .player { order: 2; flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); }
+  [data-tab=pitwall] .player :is(.play, .icon) { width: 2.5rem; height: 2.5rem; min-height: 2.5rem; }
   [data-tab=pitwall] .player output { margin-left: auto; min-width: 0; font-size: var(--t14); }
-  [data-tab=pitwall] .player select { width: auto; height: 2.25rem; min-height: 2.25rem; font-size: var(--t11); }
-  [data-tab=pitwall] .player input[type=range] { order: 10; flex: 1 0 100%; margin: 0; }
-  [data-tab=pitwall] .track { align-self: flex-start; }
-  [data-tab=pitwall] .limits { margin: 0; align-self: flex-start; }
+  [data-tab=pitwall] .player select { order: 11; width: auto; height: 2rem; min-height: 2rem; font-size: var(--t11); }
+  [data-tab=pitwall] .player input[type=range] { order: 10; flex: 1 0 100%; height: 1.75rem; margin: 0; }
+  [data-tab=pitwall] .track { order: 3; height: 1.75rem; }
+  [data-tab=pitwall] .limits { order: 4; margin: 0 0 0 auto; }
   [data-tab=pitwall] .limits summary { padding: 0; min-height: 0; }
+  [data-tab=pitwall] .limits .tag { height: 1.75rem; }
   [data-tab=pitwall] .limits[open] .words { left: 0; right: 0; width: auto; }
 
   .board { display: flex; flex-direction: column; gap: var(--s3); height: auto; }
@@ -448,10 +479,15 @@
 
   .advice { grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
   .advice .team { min-width: 0; border-left: 0; border-top: 1px solid var(--hair); padding-left: 0; padding-top: var(--s2); }
-  .comes-out { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-  .comes-out ol { min-width: 26rem; margin: 0; }
-  .analysis .plot { min-height: 14rem; overflow-x: auto; -webkit-overflow-scrolling: touch; }
-  .analysis .plot svg { position: static; width: 30rem; min-width: 30rem; height: 14rem; }
+  .comes-out { grid-template-columns: minmax(0, 1fr); }
+  .comes-out ol { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 0; }
+  .comes-out li { min-width: 26rem; }
+  .analysis .around { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .battle-list { min-width: 28rem; margin: 0; }
+  .analysis .plot, .analysis .pace-plot { min-height: 14rem; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .analysis .plot svg, .analysis .pace-plot svg { position: static; width: 30rem; min-width: 30rem; height: 14rem; }
+  .tile.grown .analysis[data-tab=battle] { grid-template: auto auto auto auto auto / minmax(0, 1fr); }
+  .tile.grown .analysis[data-tab=battle] > :is(.pace-plot, .plot) { grid-column: 1; }
   .race.fit { overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .race.fit svg { position: static; width: 34rem; min-width: 34rem; height: 100%; }
   .tile[data-panel=laps] > header { flex-wrap: wrap; }

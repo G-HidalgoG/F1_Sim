@@ -90,10 +90,10 @@ A pit wall at night: a dark ground with depth, thin lines, and one light, that o
   - His pace is on his present tyres, not on new ones, and the panel says so. A difference under 0.05 s is "same".
   - When the driver has just stopped, there is no answer until the next advice.
 - **Analysis,** on the laps of the lap chart, with the tab remembered.
-  - Battle: the gaps to the cars just ahead and just behind on each line. The scale is the square root of the gap, and what is over 20 s is at the edge. A small circle is a new rival. The car behind crosses the line later, so until then its gap is that of the lap before.
+  - Battle: a five-row table of the two cars ahead, him, and the two behind on track now (place, driver, gap to him, last lap, recent pace, pace difference, and tyre with age), using the same rules as "If he stops now", leaving out retired cars and marking lapped ones, with one sentence at the top. Enlarged, it adds a chart of the clean lap times of the five cars over the last 15 laps (with gaps on non-clean laps) and the lap-by-lap gaps chart (square root scale, capped at 20 s, new rivals marked with a circle).
   - Advice: the points that each option loses to the best one on each lap. A band with `≈` marks the laps too close to choose.
   - Story: the text of the race, the last lap first.
-- **Enlarged, a panel shows more:** last lap, pace, stops, and grid place of every car; the time of every lap of each set; all the past advice; the chance of a win, a podium, and points with each option; the gaps lap by lap; the laps of each pace; and the names on the map.
+- **Enlarged, a panel shows more:** last lap, pace, stops, and grid place of every car; the time of every lap of each set; all the past advice; the chance of a win, a podium, and points with each option; all running cars in "If he stops now" with the clean laps of each pace; the 15-lap lap times chart, gaps chart, and lap-by-lap gaps in Battle; and the names on the map.
 - **Tyres.** A stop is seen when its lap starts, and not when it ends. The standings do the same with the chosen driver; the others are as they crossed their last line.
 - **At the end,** the place is the official one, with that on the road if it is another.
 - **Passes.** The arrows of the chart are for places changed on track. In a real race, a car that enters the pits already loses time before the line, one lap before its stop is marked, so that lap also counts as a stop.

@@ -62,11 +62,9 @@ def _exits(name, number):
 
 
 def around(state, cars, number, loss) -> list[dict]:
-    """The cars closest to `number` in the order of the race if it lost `loss` seconds now and the others did not
+    """All running cars in the order of the race if `number` lost `loss` seconds now and the others did not
     stop: place, and seconds behind it, negative for those ahead."""
     H, own = state.H[0].copy(), cars.index(number)
     H[own] += loss
     order = [i for i in np.argsort(H, kind="stable") if state.alive[0, i]]
-    mine = order.index(own)
-    near = range(max(0, mine - AROUND), min(len(order), mine + AROUND + 1))
-    return [{"car": int(cars[order[i]]), "place": i + 1, "gap": float(H[order[i]] - H[own])} for i in near]
+    return [{"car": int(cars[order[i]]), "place": i + 1, "gap": float(H[order[i]] - H[own])} for i in range(len(order))]

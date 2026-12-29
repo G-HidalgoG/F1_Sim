@@ -23,9 +23,10 @@ export default function ({ car, circuit, decisions, laps, exits }) {
     const { seconds, few, times } = one.pace;
     return el("span", { class: few ? "pace few" : "pace", title: few ? `Only ${times.length} clean ${times.length === 1 ? "lap" : "laps"} on these tyres` : `Mean of ${times.map((time) => clock(time)).join(", ")}` }, clock(seconds, 1), few && "*");
   }
-  function row(one) {
+  function row(one, far) {
     const { place, gap, last, slower, mine, compound, age } = one, isNear = slower !== null && !even(slower);
-    return el("li", { class: mine ? "mine" : null }, el("span", {}, place), el("span", { class: "name" }, nameOf(one.car, circuit)),
+    const kind = [mine && "mine", far && "more"].filter(Boolean).join(" ") || null;
+    return el("li", { class: kind }, el("span", {}, place), el("span", { class: "name" }, nameOf(one.car, circuit)),
       el("span", { class: "gap" }, mine ? "" : `${gap < 0 ? "−" : "+"}${Math.abs(gap).toFixed(1)}`),
       el("span", { class: last?.clean ? "last" : "last dim", title: last && !last.clean ? "Not a clean lap: a stop, an out lap, or not under green" : null }, last ? clock(last.seconds, 1) : "–"),
       pace(one), el("span", { class: isNear ? (slower > 0 ? "speed slower" : "speed faster") : "speed" }, mine ? "" : slower === null ? "–" : [isNear && icon(slower > 0 ? "slower" : "faster"), word(slower)]),
@@ -41,9 +42,9 @@ export default function ({ car, circuit, decisions, laps, exits }) {
       const exit = one && exits()?.[one.lap];
       if (!one) return say(decisions.length ? "Known with the first advice." : "It comes with the advice.");
       if (!exit) return say(exits() ? "Not known on this lap." : "Working out the gaps. The first time for a driver takes about 15 seconds.");
-      const rows = meeting({ exit, laps, shown, car });
+      const rows = meeting({ exit, laps, shown, car }), own = rows.findIndex((each) => each.mine);
       body.replaceChildren(el("p", { class: "sentence" }, inWords(rows, circuit)),
-        el("ol", {}, el("li", { class: "heads" }, ["", "", "Gap", "Last", "Pace", "To him", "Tyre", "Age"].map((head) => el("span", {}, head))), rows.map(row)),
+        el("ol", {}, el("li", { class: "heads" }, ["", "", "Gap", "Last", "Pace", "To him", "Tyre", "Age"].map((head) => el("span", {}, head))), rows.map((each, i) => row(each, Math.abs(i - own) > 2))),
         el("p", { class: "facts" }, `His pace is on the tyres he has now, not on new ones.${rows.some((each) => each.pace?.few) ? ` * Fewer than ${RECENT} clean laps.` : ""}`),
         el("p", { class: "facts more" }, `Pace: the mean of the last ${RECENT} clean laps on the tyres that each car has, without stops, out laps, or laps that are not under green. The gaps are those of the engine, with the usual time lost in the pits, if the others do not stop.`));
     } };

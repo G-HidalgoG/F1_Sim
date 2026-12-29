@@ -822,6 +822,7 @@ def test_u15_the_exit_is_the_one_of_the_engine(results, monkeypatch):
         mine = next(one for one in kept[lap] if one["car"] == CAR)
         assert (mine["place"], mine["gap"]) == (out["position"], 0)
         assert (place.get(mine["place"] - 1), place.get(mine["place"] + 1)) == (out["ahead"], out["behind"])
+        assert len(kept[lap]) == int(state.alive[0].sum()) and len(kept[lap]) > 5
         for one in kept[lap]:
             own, other = state.H[0, cars.index(CAR)], state.H[0, cars.index(one["car"])]
             assert one["car"] == CAR or one["gap"] == pytest.approx(other - own - losses[lap])
@@ -856,17 +857,48 @@ def test_u15_the_analysis_of_a_real_race(tmp_path):
     for lap, last in ((21, [19, 20, 21]), (24, [24]), (40, [38, 39, 40])):  # on 24, only one since his stop
         mine = table[(table["car"] == CAR) & table["lap"].isin(last)]
         pace[lap] = {"mean": mine["lap_time_s"].mean(), "last": mine["lap_time_s"].iloc[-1], "few": len(last) < 3}
-    run_in_page(tmp_path, ANALYSIS, race=found["race"], laps=analysis.laps(AUSTIN), pace=pace)
+    # Expected battle table for three laps of Russell in Austin, from the stored lap table.
+    battle_ref = {}
+    for lap in (21, 24, 40):
+        at = table.loc[(table["car"] == CAR) & (table["lap"] == lap), "H"].iloc[0]
+        seen = table[table["H"].notna() & (table["H"] <= at)]
+        latest = seen.sort_values("lap").groupby("car").last()
+        out_now = {c for c, t in found["race"]["out_at"].items() if t <= at}
+        running = latest[~latest.index.isin(out_now)]
+        running = running.sort_values(["lap", "H"], ascending=[False, True])
+        own = list(running.index).index(CAR)
+        near = running.iloc[max(0, own - 2) : own + 3]
+        battle_ref[lap] = []
+        for other, row in near.iterrows():
+            place = list(running.index).index(other) + 1
+            common = int(min(latest.loc[CAR, "lap"], row["lap"]))
+            gap = float(
+                table.loc[(table["car"] == other) & (table["lap"] == common), "H"].iloc[0]
+                - table.loc[(table["car"] == CAR) & (table["lap"] == common), "H"].iloc[0]
+            )
+            ahead = place < own + 1
+            swapped = other != CAR and ((ahead and gap > 0) or (not ahead and gap < 0))
+            battle_ref[lap].append(
+                {
+                    "car": int(other),
+                    "place": place,
+                    "gap": 0.0 if other == CAR else (None if swapped else gap),
+                    "last": float(row["lap_time_s"]),
+                    "compound": str(row["compound"]).upper(),
+                    "age": int(row["tyre_age"]) + 1,
+                }
+            )
+    run_in_page(tmp_path, ANALYSIS, race=found["race"], laps=analysis.laps(AUSTIN), pace=pace, battle_ref=battle_ref)
 
 
-ANALYSIS = """
+ANALYSIS = r"""
 import { readFileSync } from "fs";
 import assert from "assert";
 import { visible } from "./race_view.js";
-import { battle, lastLap, lostByLap, meeting, paceOf } from "./analysis.js";
+import { battle, battleAround, battleWords, lastLap, lostByLap, meeting, paceOf, recentLaps } from "./analysis.js";
 import { inWords } from "./panels/stop_now.js";
 import { clock } from "./lib.js";
-const [race, laps, pace] = ["race", "laps", "pace"].map((name) => JSON.parse(readFileSync(`${name}.json`)));
+const [race, laps, pace, battleRef] = ["race", "laps", "pace", "battle_ref"].map((name) => JSON.parse(readFileSync(`${name}.json`)));
 const near = (a, b) => assert(Math.abs(a - b) < 1e-6, `${a} ${b}`);
 const after = (car, lap) => visible(race, race.crossed[car][lap - 1]);
 
@@ -921,6 +953,70 @@ assert.strictEqual(lost.length, 1);
 near(lost[0].lost[1], 0.05);
 assert.deepStrictEqual([lost[0].lost[0], lost[0].lost[3], lost[0].close], [0, null, [1]]);
 assert.deepStrictEqual([clock(100.207), clock(99.96, 1), clock(119.96, 1), clock(61.04, 1)], ["1:40.207", "1:40.0", "2:00.0", "1:01.0"]);
+
+// Battle around: three laps of Russell in Austin against the stored data.
+for (const [lap, expected] of Object.entries(battleRef)) {
+  const shownAt = after(63, Number(lap));
+  const got = battleAround({ race, laps, shown: shownAt, car: 63 });
+  assert.strictEqual(got.length, expected.length);
+  expected.forEach((exp, i) => {
+    assert.strictEqual(got[i].car, exp.car);
+    assert.strictEqual(got[i].place, exp.place);
+    if (exp.gap === null) assert.strictEqual(got[i].gap, null);
+    else near(got[i].gap, exp.gap);
+    near(got[i].last.seconds, exp.last);
+    assert.strictEqual(got[i].compound, exp.compound);
+    assert.strictEqual(got[i].age, exp.age);
+    const p = paceOf({ laps, shown: shownAt, car: exp.car }), myP = paceOf({ laps, shown: shownAt, car: 63 });
+    if (exp.car === 63 || !p || !myP) assert.strictEqual(got[i].slower, null);
+    else near(got[i].slower, p.seconds - myP.seconds);
+  });
+}
+
+// First place, last place, retired car, lapped car, and fewer than 3 clean laps.
+const at40 = after(63, 40), running40 = at40.order.filter((one) => !at40.out.includes(one));
+const firstCar = running40[0], lastCar = running40.at(-1);
+const firstRows = battleAround({ race, laps, shown: at40, car: firstCar });
+assert.strictEqual(firstRows.length, 3);
+assert.strictEqual(firstRows[0].car, firstCar);
+assert.strictEqual(firstRows[0].place, 1);
+const drivers = { drivers: running40.map((c) => ({ car: c, name: `Car${c}` })) };
+assert.match(battleWords(firstRows, drivers), /^1st, \d+\.\d s ahead of Car\d+/);
+
+const lastRows = battleAround({ race, laps, shown: at40, car: lastCar });
+assert.strictEqual(lastRows.length, 3);
+assert.strictEqual(lastRows.at(-1).car, lastCar);
+assert.strictEqual(lastRows.at(-1).place, running40.length);
+assert(!lastRows.some((one) => at40.out.includes(one.car)));
+assert(lastRows.at(-1).lapped >= 1); // last car on lap 40 in Austin is lapped
+assert.match(battleWords(lastRows, drivers), /behind Car\d+/);
+
+// Retired car: excluded from others, and empty when he himself is out.
+assert.deepStrictEqual(battleAround({ race, laps, shown: at40, car: 43 }), []);
+
+// Car without three clean laps (lap 24: only 1 clean lap since stop) and without any clean lap (lap 23).
+const at24 = after(63, 24), rows24 = battleAround({ race, laps, shown: at24, car: 63 });
+assert.strictEqual(rows24.find((one) => one.mine).pace.few, true);
+const at23 = after(63, 23), rows23 = battleAround({ race, laps, shown: at23, car: 63 });
+assert.strictEqual(rows23.find((one) => one.mine).pace, null);
+assert.match(battleWords(rows23, drivers), /^\d+(?:st|nd|rd|th), \d+\.\d s (?:behind|ahead of) Car\d+\.$/);
+
+// Recent 15 laps chart data: gaps on non-clean laps, and nothing from later.
+const recent = recentLaps({ laps, shown: at24, cars: rows24.map((one) => one.car) });
+assert.strictEqual(recent.laps.length, 15);
+assert.strictEqual(recent.laps.at(-1), at24.leader);
+const ownSeries = recent.series.find((one) => one.car === 63);
+assert.strictEqual(ownSeries.values[recent.laps.indexOf(22)], null); // pit entry
+assert.strictEqual(ownSeries.values[recent.laps.indexOf(23)], null); // pit exit
+near(ownSeries.values[recent.laps.indexOf(24)], laps[63].time[23]);
+
+// No looking ahead in battleAround and recentLaps.
+const cut40 = structuredClone(race), lapsCut40 = structuredClone(laps), now40 = race.crossed[63][39];
+for (const other of Object.keys(race.crossed)) race.crossed[other].forEach((second, idx) => {
+  if (second > now40) { cut40.crossed[other][idx] = 1e9 + idx; lapsCut40[other].time[idx] = 1; lapsCut40[other].clean[idx] = true; }
+});
+assert.deepStrictEqual(battleAround({ race: cut40, laps: lapsCut40, shown: visible(cut40, now40), car: 63 }), battleAround({ race, laps, shown: at40, car: 63 }));
+assert.deepStrictEqual(recentLaps({ laps: lapsCut40, shown: visible(cut40, now40), cars: [63] }), recentLaps({ laps, shown: at40, cars: [63] }));
 """
 
 ORDER = """
