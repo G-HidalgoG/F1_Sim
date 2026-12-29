@@ -2,6 +2,7 @@
 answers to its own page, and checks every value before using it."""
 
 import json
+import subprocess
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -99,6 +100,7 @@ def get_map(given):
 
 class Handler(BaseHTTPRequestHandler):
     jobs: Jobs  # set by `serve`
+    phone_host: str | None = None
     protocol_version = "HTTP/1.1"
 
     def do_GET(self):
@@ -188,9 +190,12 @@ class Handler(BaseHTTPRequestHandler):
     def _check_origin(self):
         """Another page open in the browser could send requests here, also under another name."""
         mine = f"{HOST}:{self.server.server_address[1]}"
-        origin = self.headers.get("Origin")
-        if self.headers.get("Host") != mine or origin not in (None, f"http://{mine}"):
-            raise PermissionError("only the page of this server can ask for this")
+        host, origin = self.headers.get("Host"), self.headers.get("Origin")
+        if host == mine and origin in (None, f"http://{mine}"):
+            return
+        if self.phone_host and host == self.phone_host and origin in (None, f"https://{self.phone_host}"):
+            return
+        raise PermissionError("only the page of this server can ask for this")
 
     def log_message(self, *_):
         """Nothing: the terminal is for errors."""
@@ -204,15 +209,52 @@ def calculate(tab, checked, progress):
         store.save(tab.name, checked, made_with, answer)
 
 
-def create(port: int) -> ThreadingHTTPServer:
-    handler = type("Handler", (Handler,), {"jobs": Jobs()})
+def _valid_host(name: str | None) -> str | None:
+    """An exact hostname without trailing dot, wildcards, port, path, or whitespace."""
+    if not isinstance(name, str):
+        return None
+    clean = name.rstrip(".")
+    if not clean or any(ch in clean for ch in "*/:?# \t\r\n"):
+        return None
+    return clean
+
+
+def tailscale_host() -> tuple[str | None, str | None]:
+    """Read this computer's Tailscale DNS name from `tailscale status --json` without touching its config."""
+    try:
+        ran = subprocess.run(["tailscale", "status", "--json"], capture_output=True, text=True, timeout=5, check=False)
+    except FileNotFoundError:
+        return None, "Tailscale is not installed; opening only on this computer."
+    except (OSError, subprocess.TimeoutExpired):
+        return None, "Tailscale is not connected; opening only on this computer."
+    try:
+        data = json.loads(ran.stdout) if ran.returncode == 0 else None
+    except json.JSONDecodeError:
+        data = None
+    if not isinstance(data, dict) or data.get("BackendState") not in (None, "Running"):
+        return None, "Tailscale is not connected; opening only on this computer."
+    name = _valid_host((data.get("Self") or {}).get("DNSName"))
+    if not name:
+        return None, "Tailscale is not connected; opening only on this computer."
+    return name, None
+
+
+def create(port: int, phone_host: str | None = None) -> ThreadingHTTPServer:
+    handler = type("Handler", (Handler,), {"jobs": Jobs(), "phone_host": _valid_host(phone_host)})
     return ThreadingHTTPServer((HOST, port), handler)
 
 
-def serve(port: int, open_browser: bool = True) -> None:
-    with create(port) as server:
+def serve(port: int, open_browser: bool = True, phone: bool = False) -> None:
+    phone_host = None
+    if phone:
+        phone_host, reason = tailscale_host()
+        if reason:
+            print(reason, flush=True)
+    with create(port, phone_host=phone_host) as server:
         address = f"http://{HOST}:{server.server_address[1]}/"
         print(f"The interface is open at {address}  (Ctrl+C to close it)", flush=True)
+        if phone_host:
+            print(f"Also on your phone at https://{phone_host}/", flush=True)
         if open_browser:
             webbrowser.open(address)
         try:

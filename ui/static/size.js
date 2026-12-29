@@ -4,11 +4,13 @@ import { el, keep, recall } from "./lib.js";
 
 const SIZES = [["compact", "Compact", 0.66], ["normal", "Normal", 0.82], ["large", "Large", 1]];
 const ROOMS = [["wide", (width) => width >= 1700], ["roomy", (width, height) => width >= 1700 && height >= 860],
-  ["tight", (width) => width < 1640], ["narrow", (width) => width <= 1240], ["small", (width) => width <= 1000], ["low", (_, height) => height <= 740]];
+  ["tight", (width) => width < 1640], ["narrow", (width) => width <= 1240], ["small", (width) => width <= 1000], ["low", (_, height) => height <= 740],
+  ["phone", () => innerWidth <= 640]];
 
 // The first time, the largest one that shows the pitwall whole. The smallest one needs a screen with many points per pixel
 // to be sharp. It is kept from then on, so that the zoom of the browser still makes everything larger.
 function first() {
+  if (innerWidth <= 640) return "large";
   const fits = SIZES.filter(([name, , scale]) => (name !== "compact" || devicePixelRatio >= 1.5) && innerWidth / scale >= 1640 && innerHeight / scale >= 880);
   return (fits.at(-1) || SIZES[devicePixelRatio >= 1.5 ? 0 : 1])[0];
 }

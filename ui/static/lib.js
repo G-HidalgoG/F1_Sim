@@ -115,12 +115,19 @@ export function showTip(event, title, rows) {
   if (!box) document.body.append(box = el("div", { class: "tip", role: "status" }));
   box.replaceChildren(el("strong", {}, title), el("dl", {}, rows.filter(Boolean).map(([name, value]) => [el("dt", {}, name), el("dd", {}, value)])));
   box.classList.add("on");
-  const { width, height } = box.getBoundingClientRect(), gap = 16;
-  const x = event.clientX + gap + width > innerWidth ? event.clientX - gap - width : event.clientX + gap;
-  const y = event.clientY + 22 + height > innerHeight ? event.clientY - 18 - height : event.clientY + 22;
-  box.style.transform = `translate(${Math.max(8, x)}px, ${Math.max(8, y)}px)`;
+  const { width, height } = box.getBoundingClientRect(), gap = 16, touch = event.pointerType && event.pointerType !== "mouse";
+  let x = touch ? event.clientX - width / 2 : event.clientX + gap + width > innerWidth ? event.clientX - gap - width : event.clientX + gap;
+  let y = touch ? event.clientY - height - 24 : event.clientY + 22 + height > innerHeight ? event.clientY - 18 - height : event.clientY + 22;
+  if (touch && y < 8) y = event.clientY + 24;
+  x = Math.max(8, Math.min(innerWidth - width - 8, x));
+  y = Math.max(8, Math.min(innerHeight - height - 8, y));
+  box.style.transform = `translate(${x}px, ${y}px)`;
 }
 export const hideTip = () => box?.classList.remove("on");
+if (typeof document !== "undefined") {
+  document.addEventListener("pointerdown", (event) => { if (event.pointerType !== "mouse") hideTip(); }, { capture: true });
+  window.addEventListener("scroll", hideTip, { passive: true, capture: true });
+}
 
 // The number in the text counts up once. It always ends in exactly the text given.
 export function countUp(node, words) {

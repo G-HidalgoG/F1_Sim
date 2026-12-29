@@ -79,6 +79,7 @@ def main():
     shown = commands.add_parser("ui", help="open the visual interface in the browser")
     shown.add_argument("--port", type=int, default=8063)
     shown.add_argument("--no-browser", action="store_true", help="only start the server")
+    shown.add_argument("--phone", action="store_true", help="also allow the Tailscale name of this computer")
     args = parser.parse_args()
     if args.command == "pitwall":
         run_pitwall(args, parser)
@@ -89,7 +90,7 @@ def main():
     if args.command == "ui":
         from ui import server  # only here: nothing else needs it
 
-        server.serve(args.port, not args.no_browser)
+        server.serve(args.port, not args.no_browser, args.phone)
         return
     if args.command in ("explain", "story"):
         {"explain": run_explain, "story": run_story}[args.command](args, parser)

@@ -372,5 +372,95 @@
   .has-grown .tile.grown { position: fixed; z-index: 12; background: var(--surface); }
 }
 
+/* Phone (~390x844): stacked panels in pitwall order, sticky player, touch targets, no sideways page scroll */
+[data-room~=phone], [data-room~=phone] body { overflow-x: clip; max-width: 100%; }
+[data-room~=phone] {
+  .top { position: static; }
+  .top .inside { flex-wrap: wrap; height: auto; gap: var(--s2) var(--s3); padding: var(--s2) var(--s3); }
+  .top .brand { font-size: 1.5rem; }
+  .top #clean { display: none; }
+  .size { margin-left: auto; }
+  .size .label { display: none; }
+  .size .switch button { height: 2.25rem; min-height: 2.25rem; padding: 0 var(--s2); }
+  .top .tabs { width: 100%; margin-left: 0; gap: var(--s1); }
+  .top .tabs a { flex: 1 1 0; justify-content: center; height: 2.75rem; padding: 0 var(--s2); text-align: center; }
+
+  .page { padding: var(--s3) var(--s3) 4rem; gap: var(--s4); }
+  .panel { padding: var(--s3); }
+  button, select, input[type=number] { min-height: 2.625rem; }
+  .switch button { min-height: 2.25rem; }
+  input[type=range] { height: 2.25rem; }
+  input[type=range]::-webkit-slider-thumb { width: 1.375rem; height: 1.375rem; margin-top: -0.5625rem; }
+  input[type=range]::-moz-range-thumb { width: 0.875rem; height: 0.875rem; }
+
+  /* Options on What has to happen and Simulate */
+  .options { padding: var(--s3) var(--s3) 0; }
+  .options form { flex-direction: column; align-items: stretch; gap: var(--s3); }
+  .options fieldset { grid-auto-flow: row; grid-template-columns: 1fr; padding: 0 0 var(--s3); border-right: 0; border-bottom: 1px solid var(--rule); flex: none; max-width: none; }
+  .options fieldset.simulation { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .options fieldset:last-of-type { border-bottom: 0; padding-bottom: 0; }
+  .options .main { width: 100%; margin-left: 0; }
+  .limits { margin: var(--s3) calc(-1 * var(--s3)) 0; }
+  .limits summary { padding: var(--s2) var(--s3); min-height: 2.5rem; }
+
+  /* What has to happen and Simulate */
+  .answer-row { grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
+  .pair, .cards, .story-bar, .beside { grid-template-columns: minmax(0, 1fr); gap: var(--s3); }
+  .events > footer { flex-direction: column; gap: var(--s3); }
+  .chart, .race { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .race svg { min-width: 34rem; }
+  .aside { min-height: 22rem; }
+  .result { grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
+  .heat .tools { margin-left: 0; width: 100%; justify-content: space-between; gap: var(--s2); }
+  .heat .chart svg { width: 61rem; max-width: none; }
+
+  /* Pitwall: sticky play controls + lap at the top, panels stacked in priority order */
+  [data-tab=pitwall] { height: auto; min-height: 0; }
+  [data-tab=pitwall] .page { padding: var(--s2) var(--s3) 4rem; gap: var(--s3); }
+  [data-tab=pitwall] #view, .view.pitwall { height: auto; }
+  [data-tab=pitwall] .options { position: sticky; top: 0; z-index: 10; flex-direction: column; align-items: stretch; gap: var(--s2); padding: var(--s2); background: var(--glass); backdrop-filter: blur(0.875rem); border-radius: var(--r2); }
+  [data-tab=pitwall] .options form { flex-direction: column; align-items: stretch; gap: var(--s2); }
+  [data-tab=pitwall] .options fieldset { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s1); padding: 0; border: 0; width: 100%; }
+  [data-tab=pitwall] .options fieldset select { width: 100%; height: 2.25rem; min-height: 2.25rem; padding: 0 1.25rem 0 var(--s2); font-size: var(--t11); }
+  [data-tab=pitwall] .player { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); width: 100%; }
+  [data-tab=pitwall] .player :is(.play, .icon) { width: 2.75rem; height: 2.75rem; min-height: 2.75rem; }
+  [data-tab=pitwall] .player output { margin-left: auto; min-width: 0; font-size: var(--t14); }
+  [data-tab=pitwall] .player select { width: auto; height: 2.25rem; min-height: 2.25rem; font-size: var(--t11); }
+  [data-tab=pitwall] .player input[type=range] { order: 10; flex: 1 0 100%; margin: 0; }
+  [data-tab=pitwall] .track { align-self: flex-start; }
+  [data-tab=pitwall] .limits { margin: 0; align-self: flex-start; }
+  [data-tab=pitwall] .limits summary { padding: 0; min-height: 0; }
+  [data-tab=pitwall] .limits[open] .words { left: 0; right: 0; width: auto; }
+
+  .board { display: flex; flex-direction: column; gap: var(--s3); height: auto; }
+  .board-column { display: contents; }
+  .tile, .tile.tall { flex: none; height: auto; padding: var(--s3); }
+  .tile[data-panel=advice] { order: 1; }
+  .tile[data-panel=stop_now] { order: 2; }
+  .tile[data-panel=standings] { order: 3; height: 28rem; }
+  .tile[data-panel=analysis] { order: 4; }
+  .tile[data-panel=options] { order: 5; }
+  .tile[data-panel=laps] { order: 6; height: 24rem; }
+  .tile[data-panel=map] { order: 7; height: 20rem; }
+  .tile[data-panel=tyres] { order: 8; }
+  .tile .grow { width: 2.25rem; height: 2.25rem; min-height: 2.25rem; margin-right: 0; }
+  .tile .switch button { height: 2.125rem; min-height: 2.125rem; padding: 0 var(--s2); }
+
+  .advice { grid-template-columns: minmax(0, 1fr); gap: var(--s2); }
+  .advice .team { min-width: 0; border-left: 0; border-top: 1px solid var(--hair); padding-left: 0; padding-top: var(--s2); }
+  .comes-out { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .comes-out ol { min-width: 26rem; margin: 0; }
+  .analysis .plot { min-height: 14rem; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .analysis .plot svg { position: static; width: 30rem; min-width: 30rem; height: 14rem; }
+  .race.fit { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .race.fit svg { position: static; width: 34rem; min-width: 34rem; height: 100%; }
+  .tile[data-panel=laps] > header { flex-wrap: wrap; }
+  .tile[data-panel=laps] .tools { flex-wrap: wrap; justify-content: flex-start; gap: var(--s2); }
+  .tile .key { overflow-x: auto; }
+  .has-grown .tile.grown { position: fixed; inset: 0; z-index: 20; border-radius: 0; overflow: auto; background: var(--surface); }
+  .tile.grown > .timing { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .tile.grown > .timing :is(.timing-head, .standings) { min-width: 44rem; }
+}
+
 /* Clean view, to record the screen */
 .clean .tabs, .clean #clean, .clean:not([data-tab=pitwall]) .options, .clean .options :is(fieldset, .limits), .clean .limits, .clean .save, .clean .made, .clean .cards, .clean .job, .clean .goal, .clean .spoil, .clean .grow, .clean .events > footer, .clean .says, .clean .has-story > :not(.stories), .clean .stories > :not(.story) { display: none; }

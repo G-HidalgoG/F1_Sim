@@ -301,6 +301,87 @@ def test_u4_only_its_own_page_can_ask(ask):
     assert server.HOST == "127.0.0.1"
 
 
+def test_u4_phone_accepts_only_its_tailscale_name(ask, results):
+    mine = "laptop.tailnet.ts.net"
+    # Without --phone, even the exact Tailscale name is refused.
+    assert ask("/api/catalog", Host=mine)[0] == 403
+    assert ask("/api/catalog", Host=mine, Origin=f"https://{mine}")[0] == 403
+
+    running = server.create(0, phone_host=f"{mine}.")
+    assert running.server_address[0] == "127.0.0.1"
+    threading.Thread(target=running.serve_forever, daemon=True).start()
+    port = running.server_address[1]
+
+    def send(path, body=None, **headers):
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        if body is not None:
+            headers = {"Content-Type": "application/json"} | headers
+            body = json.dumps(body)
+        connection.request("GET" if body is None else "POST", path, body, headers)
+        response = connection.getresponse()
+        response.read()
+        connection.close()
+        return response.status
+
+    try:
+        # The right name passes, with no Origin or with https://<name>.
+        assert send("/api/catalog", Host=mine) == 200
+        assert send("/api/catalog", Host=mine, Origin=f"https://{mine}") == 200
+        assert send("/api/cancel", {}, Host=mine, Origin=f"https://{mine}") == 200
+        # Localhost still works.
+        assert send("/api/catalog", Host=f"127.0.0.1:{port}", Origin=f"http://127.0.0.1:{port}") == 200
+        # Another .ts.net name is refused.
+        assert send("/api/catalog", Host="other.tailnet.ts.net") == 403
+        assert send("/api/catalog", Host="other.tailnet.ts.net", Origin="https://other.tailnet.ts.net") == 403
+        # A wrong Origin is refused (including http:// instead of https:// or mismatched host).
+        assert send("/api/catalog", Host=mine, Origin=f"http://{mine}") == 403
+        assert send("/api/catalog", Host=mine, Origin="https://other.tailnet.ts.net") == 403
+        assert send("/api/catalog", Host=mine, Origin="https://evil.example") == 403
+        assert send("/api/catalog", Host=f"127.0.0.1:{port}", Origin=f"https://{mine}") == 403
+    finally:
+        running.shutdown()
+        running.server_close()
+
+    # Wildcards and empty names are never accepted.
+    for bad in ("", ".", "*.ts.net", "a b.ts.net", "laptop.ts.net:443"):
+        srv = server.create(0, phone_host=bad)
+        try:
+            assert srv.RequestHandlerClass.phone_host is None
+        finally:
+            srv.server_close()
+
+
+def test_u4_tailscale_host_reads_dns_name_and_handles_missing_or_disconnected(monkeypatch):
+    class Done:
+        def __init__(self, returncode, stdout):
+            self.returncode, self.stdout = returncode, stdout
+
+    calls = []
+
+    def fake_run(cmd, **_):
+        calls.append(cmd)
+        return Done(0, json.dumps({"BackendState": "Running", "Self": {"DNSName": "my-mac.tail.ts.net."}}))
+
+    monkeypatch.setattr(server.subprocess, "run", fake_run)
+    assert server.tailscale_host() == ("my-mac.tail.ts.net", None)
+    assert calls == [["tailscale", "status", "--json"]]
+
+    monkeypatch.setattr(server.subprocess, "run", lambda *_, **__: Done(0, json.dumps({"BackendState": "Stopped", "Self": {"DNSName": "my-mac.tail.ts.net."}})))
+    host, reason = server.tailscale_host()
+    assert host is None and "not connected" in reason
+
+    monkeypatch.setattr(server.subprocess, "run", lambda *_, **__: Done(1, ""))
+    host, reason = server.tailscale_host()
+    assert host is None and "not connected" in reason
+
+    def missing(*_, **__):
+        raise FileNotFoundError
+
+    monkeypatch.setattr(server.subprocess, "run", missing)
+    host, reason = server.tailscale_host()
+    assert host is None and "not installed" in reason
+
+
 # U5
 
 

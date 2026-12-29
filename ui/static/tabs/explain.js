@@ -102,7 +102,8 @@ function eventChart(some, says, title) {
       const ink = event.clear ? COLORS.ink : COLORS.line, quiet = event.clear ? COLORS.quiet : COLORS.line, colour = event.clear ? COLORS.driver : COLORS.line;
       const tip = (moved) => showTip(moved, name, [["Target reached", percent(event.with_target)], ["In general", percent(event.in_general)], ["Ratio", event.ratio.toFixed(2)],
         ["95% interval", `${event.low.toFixed(2)} to ${event.high.toFixed(2)}`], ["Races with both", event.races.toLocaleString("en")], event.clear ? null : ["", "Not clearly different"]]);
-      return draw("g", { class: "event", onpointermove: tip, onpointerleave: hideTip },
+      return draw("g", { class: "event", onpointermove: tip, onpointerdown: (event) => { if (event.pointerType !== "mouse") tip(event); },
+        onpointerleave: (event) => { if (event.pointerType === "mouse") hideTip(); } },
         draw("rect", { x: 0, y: y - row / 2, width, height: row, rx: 6, fill: "transparent" }),
         text(8, y + 4, name, { fill: ink }),
         draw("line", { x1: x(event.in_general), x2: x(event.with_target), y1: y, y2: y, stroke: colour, "stroke-width": 4, "stroke-linecap": "round", opacity: 0.45 }),

@@ -80,13 +80,17 @@ function heatMap(cars, n, { circuit, car, change }, order) {
     const width = Math.max(980, units(host.clientWidth)), sum = Math.min(72, width * 0.046), out = 52, end = width - 8 - SUMS.length * sum - 20;
     const row = units(innerHeight) < 900 ? 25 : 28;
     const cell = (end - out - 14 - left) / size, places = left + size * cell, high = top + cars.length * row;
-    const cellAt = (one, share, x, wide, y, rows) => draw("g", { onpointermove: (event) => showTip(event, nameOf(one.car, circuit), rows), onpointerleave: hideTip },
+    const cellAt = (one, share, x, wide, y, rows) => draw("g", {
+      onpointermove: (event) => showTip(event, nameOf(one.car, circuit), rows),
+      onpointerdown: (event) => { if (event.pointerType !== "mouse") showTip(event, nameOf(one.car, circuit), rows); },
+      onpointerleave: (event) => { if (event.pointerType === "mouse") hideTip(); },
+    },
       // The same ground under all of them, so that the scale is the same in the chosen row.
       [[COLORS.ground, share >= 0.005 ? 1 : 0.35], [COLORS.heat, share >= 0.005 ? strength(share, best).toFixed(3) : 0]].map(([fill, opacity]) =>
         draw("rect", { x: x + 1, y: y + 1, width: wide - 2, height: row - 2, rx: 4, fill, "fill-opacity": opacity })),
       share >= 0.005 && text(x + wide / 2, y + row / 2 + 4, (100 * share).toFixed(0), { "text-anchor": "middle", fill: strength(share, best) > 0.6 ? COLORS.ground : COLORS.ink, "font-weight": 550 }));
     const rows = ordered(cars, circuit, order()).map((one, r) => {
-      const y = top + r * row, mine = one.car === car, name = nameOf(one.car, circuit), grid = gridOf(one.car, circuit), start = grid === null ? "–" : `P${grid}`, choose = () => { hideTip(); change({ car: one.car }); };
+      const y = top + r * row, mine = one.car === car, name = nameOf(one.car, circuit), grid = gridOf(one.car, circuit), start = grid === null ? "–" : `P${grid}`, choose = () => { if (mine) return; hideTip(); change({ car: one.car }); };
       return draw("g", { class: mine ? "row mine" : "row", role: "button", tabindex: 0, "aria-pressed": String(mine),
         "aria-label": `${name}, grid ${start}: win ${percent(one.win)}, points ${percent(one.in_points)}, out ${percent(one.out)}`, onclick: choose,
         onkeydown: (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); choose(); } } },

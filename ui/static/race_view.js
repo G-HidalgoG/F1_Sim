@@ -250,7 +250,8 @@ export function raceView({ race, moments, car, circuit, real, title, file, room 
     if (near !== null) { near = null; redraw(); }
   }
   chart.addEventListener("pointermove", move);
-  chart.addEventListener("pointerleave", leave);
+  chart.addEventListener("pointerdown", (event) => { if (event.pointerType !== "mouse") move(event); });
+  chart.addEventListener("pointerleave", (event) => { if (event.pointerType === "mouse") leave(); });
   if (onpick) chart.addEventListener("click", (event) => { const found = find(event); if (found) onpick(found.car); });
 
   if (fit) host.append(chart);

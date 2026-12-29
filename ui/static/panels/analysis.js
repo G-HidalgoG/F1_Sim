@@ -98,7 +98,8 @@ export default function (context) {
     if (!lines.length) told.replaceChildren(el("li", {}, "It starts when he ends the first lap."));
   }
 
-  chart.addEventListener("pointermove", (event) => {
+  function inspect(event) {
+    if (!at) return;
     const box = chart.getBoundingClientRect(), x = ((event.clientX - box.left) / box.width) * at.width;
     const lap = Math.round(((x - LEFT) / (at.width - LEFT - RIGHT)) * race.laps), one = points.find((each) => each.lap === lap);
     if (!one) { over.replaceChildren(); return hideTip(); }
@@ -107,8 +108,10 @@ export default function (context) {
     const rows = tab === "battle" ? [["Ahead", one.ahead ? `${name(one.ahead.car)}, ${one.ahead.gap.toFixed(1)} s` : "–"], ["Behind", one.behind ? `${name(one.behind.car)}, ${one.behind.gap.toFixed(1)} s` : "–"], one.stop && ["", "Stopped"]]
       : one.lost.map((lost, action) => lost !== null && [ACTIONS[action], action === one.action ? `${lost.toFixed(2)}, advised` : `${lost.toFixed(2)}${one.close.includes(action) ? ", too close" : ""}`]);
     showTip(event, `Lap ${lap}`, [...rows, status && ["Track", status]]);
-  });
-  chart.addEventListener("pointerleave", () => { over.replaceChildren(); hideTip(); });
+  }
+  chart.addEventListener("pointermove", inspect);
+  chart.addEventListener("pointerdown", (event) => { if (event.pointerType !== "mouse") inspect(event); });
+  chart.addEventListener("pointerleave", (event) => { if (event.pointerType === "mouse") { over.replaceChildren(); hideTip(); } });
   const watch = onResize(plot, redraw);
   return { name: "analysis", title: "Analysis", tall: true, body, tools: el("div", { class: "switch", role: "group", "aria-label": "Analysis" }, buttons), close: () => watch.disconnect(),
     show(next) { moment = next; redraw(); } };
