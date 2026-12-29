@@ -21,8 +21,20 @@ function write(values, replace = false) {
   else location.hash = hash;
 }
 
+// A server that was started before the last change of the code reads this page from disk, but answers with the old one.
+// The oldest ones do not know the question.
+async function isOld() {
+  if (await ask("fresh")) return false;
+  document.body.dataset.tab = "old";
+  $("options").closest(".options").hidden = true;
+  hideTip();
+  $("view").replaceChildren(el("p", { class: "wrong" }, "Restart the server: ", el("code", {}, "python main.py ui")));
+  return true;
+}
+
 async function route() {
   const turn = ++opened, [path, given] = read();
+  if (await isOld() || turn !== opened) return;
   tab = catalog.tabs.find((one) => one.name === path) || catalog.tabs[0];
   const circuit = circuitOf(given.calibration) || circuitOf(options?.calibration) || await lastCircuit();
   const car = [given.car, options?.car].map(Number).find((one) => circuit.drivers.some((d) => d.car === one));
@@ -180,7 +192,7 @@ window.addEventListener("hashchange", route);
 catalog = await ask("catalog");
 if (catalog.circuits.length) {
   await route();
-  watch();
+  if (document.body.dataset.tab !== "old") watch();
 } else {
   $("view").replaceChildren(el("p", { class: "wrong" }, "No calibrated circuit has its race stored. Download one with: python main.py data --circuit <circuit>"));
 }

@@ -22,6 +22,8 @@ TYPES = {
     ".svg": "image/svg+xml",
     ".ttf": "font/ttf",
 }
+STARTED_WITH = store.code_now(store.ALL_CODE)  # the page is read from disk each time, but the code only once
+RESTART = "Restart the server: python main.py ui"
 LONGEST = 10_000  # bytes of a request
 SAFE = {
     "Content-Security-Policy": "default-src 'self'; img-src 'self' blob: data:; style-src 'self' "
@@ -49,6 +51,11 @@ def tab_called(name):
 def get_catalog(_):
     tabs = [{"name": t.name, "title": t.title, "says": t.says, "options": list(t.options)} for t in TABS]
     return {"tabs": tabs, "circuits": catalog.everything(), "most_races": options.MOST_RACES}
+
+
+def is_fresh():
+    """False if the files have changed since the server started: its page would then be newer than its code."""
+    return store.code_now(store.ALL_CODE) == STARTED_WITH
 
 
 def get_answer(given):
@@ -102,6 +109,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/gaps": get_gaps,
             "/api/map": get_map,
             "/api/job": lambda _: self.jobs.now(),
+            "/api/fresh": lambda _: is_fresh(),
         }
         if url.path in asked:
             return asked[url.path](given)
@@ -125,6 +133,8 @@ class Handler(BaseHTTPRequestHandler):
             raise NotFound("there is nothing at this address")
         if not isinstance(given, dict) or not isinstance(given.get("options"), dict):
             raise ValueError("the request must have a tab and its options")  # noqa: TRY004
+        if not is_fresh():
+            raise ValueError(RESTART)  # it would be stored as a result of the new code
         tab = tab_called(given.get("tab"))
         checked = options.check(given["options"], tab.options)
         return self.jobs.start({"tab": tab.name, "options": checked}, lambda p: calculate(tab, checked, p))

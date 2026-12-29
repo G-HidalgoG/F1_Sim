@@ -10,15 +10,21 @@ from pitwall.io import files
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS_DIR = ROOT / "results" / "ui"
 CODE = ("pitwall/**/*.py", "ui/answers.py")
+ALL_CODE = ("pitwall/**/*.py", "ui/*.py")
 
 
 def fingerprint(calibration: str) -> dict:
     """It changes with any byte of the file of the circuit, or of the code that calculates."""
-    code = hashlib.sha256()
-    for path in sorted(path for pattern in CODE for path in ROOT.glob(pattern)):
-        code.update(f"{path.relative_to(ROOT)}\n".encode() + path.read_bytes())
     config = hashlib.sha256((files.CONFIG_DIR / f"{calibration}.yaml").read_bytes())
-    return {"config": config.hexdigest()[:12], "code": code.hexdigest()[:12]}
+    return {"config": config.hexdigest()[:12], "code": code_now()}
+
+
+def code_now(patterns: tuple = CODE) -> str:
+    """A fingerprint of the files as they are on disk."""
+    code = hashlib.sha256()
+    for path in sorted(path for pattern in patterns for path in ROOT.glob(pattern)):
+        code.update(f"{path.relative_to(ROOT)}\n".encode() + path.read_bytes())
+    return code.hexdigest()[:12]
 
 
 def save(tab: str, options: dict, made_with: dict, answer: dict) -> dict:

@@ -382,6 +382,28 @@ def test_u6_a_result_is_out_of_date_when_the_config_or_the_code_changes(
     assert store.load("one", given)["changed"] == []
 
 
+# U12
+
+
+def test_u12_a_server_older_than_its_page_says_that_it_must_be_restarted(ask, results, tmp_path, monkeypatch):
+    assert ask("/api/fresh")[1] is True
+    root = tmp_path / "project"
+    for folder in ("pitwall", "ui"):
+        shutil.copytree(store.ROOT / folder, root / folder, ignore=shutil.ignore_patterns("__pycache__"))
+    monkeypatch.setattr(store, "ROOT", root)
+    assert ask("/api/fresh")[1] is True
+    (root / "ui" / "static" / "app.js").write_text("")  # the page is read from disk each time
+    assert ask("/api/fresh")[1] is True
+    (root / "ui" / "gaps.py").write_text("")
+    assert ask("/api/fresh")[1] is False
+    order = {"tab": "simulate", "options": {"calibration": AUSTIN, "pace": "race", "races": 100, "seed": 1}}
+    status, found = ask("/api/jobs", order)
+    assert status == 400 and found["error"] == server.RESTART and not results.exists()
+    # A server from before this question answers 404, which the page reads as the same.
+    page = (server.STATIC / "app.js").read_text()
+    assert 'await ask("fresh")' in page and server.RESTART.split(": ")[1] in page
+
+
 # U7
 
 
