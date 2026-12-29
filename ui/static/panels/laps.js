@@ -1,11 +1,11 @@
 // The lap chart, with the stops that were advised.
 import { ACTIONS, FITS, el } from "../lib.js";
-import { gapAt } from "../moment.js";
+import { gapsAt } from "../moment.js";
 import { raceView } from "../race_view.js";
 
 export default function ({ race, moments, car, circuit, driver, options, decisions, pick, toggleLater }) {
-  const gapOf = (one, lap) => { const gap = gapAt(race, one, lap); return gap ? `+${gap.toFixed(1)}` : "Leader"; };
-  const view = raceView({ race, moments, car, circuit, real: true, fit: true, gapOf, onpick: pick,
+  const gaps = (one, lap) => gapsAt(race.crossed, one, lap);
+  const view = raceView({ race, moments, car, circuit, real: true, fit: true, gaps, onpick: pick,
     title: () => `${driver}, race of ${circuit.circuit}`, file: `race_${options.calibration}_${car}` });
   const later = el("label", { class: "spoil", title: "The whole chart, and what the team did" },
     el("input", { type: "checkbox", onchange: (event) => { view.host.classList.toggle("spoiled", event.target.checked); toggleLater(event.target.checked); } }), "Show what comes later");

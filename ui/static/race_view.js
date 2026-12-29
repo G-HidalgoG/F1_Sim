@@ -2,6 +2,7 @@
 // it. A simulated race and a real one arrive in the same form. In a real one, `crossed` says in which
 // second each car ended each lap, and the moment to show is a second; in a simulated one, it is a lap.
 import { COLORS, draw, el, hideTip, icon, nameOf, ordinal, saveButton, showTip, text } from "./lib.js";
+import { gapWords } from "./moment.js";
 
 const TRACK = { 1: "VSC", 2: "Safety car" };
 
@@ -180,9 +181,9 @@ function definitions(id, at, width) {
 
 let charts = 0;
 
-// `room` is what the page needs of the height of the window for everything else. `gapOf(car, lap)` gives the
-// text of a gap, if it is known. With `fit`, the chart fills its host instead. `onpick` is called with the car of the line or the name that is clicked.
-export function raceView({ race, moments, car, circuit, real, title, file, room = 330, fit = false, gapOf = () => null, onpick = null }) {
+// `room` is what the page needs of the height of the window for everything else. `gaps(car, lap)` gives the
+// gaps from `gapsAt`, if they are known. With `fit`, the chart fills its host instead. `onpick` is called with the car of the line or the name that is clicked.
+export function raceView({ race, moments, car, circuit, real, title, file, room = 330, fit = false, gaps = () => null, onpick = null }) {
   const host = el("div", { class: fit ? "race fit" : "race" }), id = `race${++charts}`;
   const chart = draw("svg", { role: "img" }), over = draw("g", { "pointer-events": "none" });
   let now = null, rows = [], drawn = null, marked = null, near = null, at = null, shown = null;
@@ -233,8 +234,14 @@ export function raceView({ race, moments, car, circuit, real, title, file, room 
     over.replaceChildren(draw("line", { x1: x, x2: x, y1: at.top - 4, y2: at.end, stroke: COLORS.quiet, opacity: 0.6 }),
       draw("circle", { cx: x, cy: at.y(place), r: 5, fill: COLORS.ground, stroke: found.car === car ? COLORS.driver : COLORS.ink, "stroke-width": 2 }));
     const fitted = shown.stops[found.car].findLast((one) => one <= lap), compound = shown.compound[found.car][Math.max(0, lap - 1)];
-    const gap = lap ? gapOf(found.car, lap) : null, out = shown.out.includes(found.car) && lap === shown.position[found.car].length;
-    showTip(event, nameOf(found.car, circuit), [["Lap", lap || "Grid"], ["Position", ordinal(place)], gap && ["Gap", gap],
+    const tipGap = (timing, by) => {
+      const words = gapWords(timing, by);
+      const [value, laps] = by === "interval" ? [timing?.interval, timing?.lapsBehind] : [timing?.gap, timing?.lapsDown];
+      return laps > 0 && value != null ? `${words} (${value.toFixed(1)} s)` : words;
+    };
+    const timing = lap ? gaps(found.car, lap) : null, out = shown.out.includes(found.car) && lap === shown.position[found.car].length;
+    showTip(event, nameOf(found.car, circuit), [["Lap", lap || "Grid"], ["Position", ordinal(place)],
+      lap && ["Gap", tipGap(timing, "gap")], lap && ["Interval", tipGap(timing, "interval")],
       compound && ["Tyres", compound.toLowerCase()], lap && fitted ? ["Fitted", `lap ${fitted}`] : null, lap && race.track[lap - 1] ? ["Track", TRACK[race.track[lap - 1]]] : null, out && ["", "Out of the race"]]);
   }
   function leave() {

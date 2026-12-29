@@ -1,4 +1,4 @@
-"""The visual interface: U1 to U11 (specs/ui.md)."""
+"""The visual interface: U1 to U15 (specs/ui.md)."""
 
 import http.client
 import json
@@ -642,4 +642,132 @@ for (const car of Object.keys(race.retired)) {
 }
 const all = visible(race, null);
 console.log(JSON.stringify({ moments: tried, whole: all.position[63].length === race.position[63].length && all.out.length === 3 }));
+"""
+
+
+# U13, U14: functions of the page, run with Node
+
+
+def run_in_page(tmp_path, script, **given):
+    """Run a script next to a copy of the page, with the values given as JSON files, and read what it prints."""
+    page = tmp_path / "page"
+    shutil.copytree(server.STATIC, page, dirs_exist_ok=True)
+    (page / "package.json").write_text('{"type": "module"}')
+    (page / "try.js").write_text(script)
+    for name, value in given.items():
+        (page / f"{name}.json").write_text(json.dumps(files.json_ready(value)))
+    ran = subprocess.run(["node", "try.js"], check=False, cwd=page, capture_output=True, text=True, timeout=60)
+    assert ran.returncode == 0, ran.stderr
+    return ran.stdout
+
+
+needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+
+
+@needs_node
+def test_u13_the_table_of_simulate_in_the_order_of_the_grid(tmp_path):
+    run_in_page(tmp_path, ORDER)
+
+
+@needs_node
+def test_u14_gap_and_interval_with_lapped_and_retired_cars(tmp_path):
+    run_in_page(tmp_path, GAPS)
+
+
+ORDER = """
+import assert from "assert";
+import { ordered } from "./tabs/simulate.js";
+const circuit = {
+  drivers: [
+    { car: 101, name: "Driver A", grid: null, simulated: true },
+    { car: 102, name: "Driver B", grid: 10, simulated: true },
+    { car: 103, name: "Driver C", grid: 2, simulated: true },
+    { car: 104, name: "Driver D", grid: null, simulated: true },
+    { car: 105, name: "Driver E", grid: 9, simulated: true },
+    { car: 106, name: "Driver F", grid: 1, simulated: true },
+  ],
+};
+const cars = [
+  { car: 101, grid: 1, positions: [0.5] },
+  { car: 102, grid: 2, positions: [0.4] },
+  { car: 103, grid: 3, positions: [0.3] },
+  { car: 104, grid: 4, positions: [0.2] },
+  { car: 105, grid: 5, positions: [0.1] },
+  { car: 106, grid: 6, positions: [0.0] },
+];
+const carsBefore = structuredClone(cars), circuitBefore = structuredClone(circuit);
+const byFinish = ordered(cars, circuit, "finish");
+const byGrid = ordered(cars, circuit, "grid");
+assert.notStrictEqual(byFinish, cars);
+assert.notStrictEqual(byGrid, cars);
+assert.deepStrictEqual(byFinish.map((one) => one.car), [101, 102, 103, 104, 105, 106]);
+assert.deepStrictEqual(byGrid.map((one) => one.car), [106, 103, 105, 102, 101, 104]);
+assert.deepStrictEqual(cars, carsBefore);
+assert.deepStrictEqual(circuit, circuitBefore);
+"""
+
+GAPS = """
+import assert from "assert";
+import { gapsAt, gapWords } from "./moment.js";
+
+const crossed = {
+  1: [90, 180, 270, 360],
+  2: [92.5, 185, 277.5],
+  3: [95, 190.5, 285, 375.5],
+  4: [100, 275, 380],
+};
+
+// Leader
+const leader = gapsAt(crossed, 1, 1);
+assert.deepStrictEqual(leader, { gap: 0, interval: null, lapsDown: 0, lapsBehind: null, ahead: null });
+assert.strictEqual(gapWords(leader, "gap"), "Leader");
+assert.strictEqual(gapWords(leader, "interval"), "–");
+assert.deepStrictEqual(gapsAt(crossed, "1", 2), leader);
+
+// Normal car
+const normal = gapsAt(crossed, 3, 2);
+assert.deepStrictEqual(normal, { gap: 10.5, interval: 5.5, lapsDown: 0, lapsBehind: 0, ahead: 2 });
+assert.strictEqual(gapWords(normal, "gap"), "+10.5");
+assert.strictEqual(gapWords(normal, "interval"), "+5.5");
+
+// Car one lap down
+const lapped = gapsAt(crossed, 4, 2);
+assert.deepStrictEqual(lapped, { gap: 95, interval: 84.5, lapsDown: 1, lapsBehind: 0, ahead: 3 });
+assert.strictEqual(gapWords(lapped, "gap"), "+1 lap");
+assert.strictEqual(gapWords(lapped, "interval"), "+84.5");
+assert.strictEqual(gapWords({ gap: 190, interval: 185, lapsDown: 2, lapsBehind: 2, ahead: 1 }, "gap"), "+2 laps");
+assert.strictEqual(gapWords({ gap: 190, interval: 185, lapsDown: 2, lapsBehind: 2, ahead: 1 }, "interval"), "+2 laps");
+
+// Car ahead has retired, without and with `out`
+const withoutOut = gapsAt(crossed, 3, 3);
+assert.deepStrictEqual(withoutOut, { gap: 15, interval: 7.5, lapsDown: 0, lapsBehind: 0, ahead: 2 });
+const withOut = gapsAt(crossed, 3, 3, [2]);
+assert.deepStrictEqual(withOut, { gap: 15, interval: 15, lapsDown: 0, lapsBehind: 0, ahead: 1 });
+const behindRetiredLeader = gapsAt(crossed, 2, 1, [1]);
+assert.deepStrictEqual(behindRetiredLeader, { gap: 2.5, interval: null, lapsDown: 0, lapsBehind: null, ahead: null });
+assert.strictEqual(gapWords(behindRetiredLeader, "interval"), "–");
+
+// Lap not ended and missing `crossed`
+assert.strictEqual(gapsAt(crossed, 2, 4), null);
+assert.strictEqual(gapsAt(crossed, 1, 5), null);
+assert.strictEqual(gapsAt(crossed, 1, 0), null);
+assert.strictEqual(gapsAt(null, 1, 1), null);
+assert.strictEqual(gapsAt(undefined, 1, 1), null);
+assert.strictEqual(gapWords(null, "gap"), "–");
+assert.strictEqual(gapWords(null, "interval"), "–");
+
+// Nothing later than the car's crossing time changes the result
+for (const [car, times] of Object.entries(crossed)) {
+  for (let lap = 1; lap <= times.length; lap++) {
+    const now = times[lap - 1];
+    const cut = structuredClone(crossed);
+    for (const [other, list] of Object.entries(cut)) {
+      cut[other] = list.map((second, i) => (second > now ? 1e6 + i * 10 + Number(other) : second));
+    }
+    for (const out of [[], [2]]) {
+      assert.deepStrictEqual(gapsAt(cut, car, lap, out), gapsAt(crossed, car, lap, out));
+      assert.deepStrictEqual(gapsAt(cut, Number(car), lap, out), gapsAt(crossed, car, lap, out));
+    }
+  }
+}
 """

@@ -1,5 +1,6 @@
 // What has to happen for a driver to reach a target: the answer, the events, and five races to look at.
 import { COLORS, TARGETS, ask, choice, countUp, draw, el, field, hideTip, ordinal, percent, saveButton, showTip, still, text } from "../lib.js";
+import { gapsAt } from "../moment.js";
 import { player, raceView, toldUntil, visible } from "../race_view.js";
 import { standings } from "../standings.js";
 
@@ -158,15 +159,12 @@ function stories({ races }, context) {
 
 function story(one, { car, circuit, driver, says, options }, place) {
   const { race, moments } = one, told = el("ol", { class: "told" });
-  let gaps = null, marked = null, now = race.laps, closed = false;
-  const gapOf = (other, lap) => {
-    const seconds = gaps?.[other]?.[lap - 1];
-    return seconds === undefined ? null : seconds === 0 ? "Leader" : `+${seconds.toFixed(1)}`;
-  };
+  let crossed = null, marked = null, now = race.laps, closed = false;
+  const gaps = (other, lap, out) => gapsAt(crossed, other, lap, out);
   const pick = (other) => { marked = other === marked ? null : other; view.mark(marked); order(); };
-  const view = raceView({ race, moments, car, circuit, real: false, file: `story_${one.scenario}`, room: 196, gapOf, onpick: pick,
+  const view = raceView({ race, moments, car, circuit, real: false, file: `story_${one.scenario}`, room: 196, gaps, onpick: pick,
     title: () => `${driver}, simulated race ${one.scenario} in ${circuit.circuit}` });
-  const table = standings({ race, car, circuit, gapOf, onpick: pick });
+  const table = standings({ race, car, circuit, gaps, onpick: pick });
   const all = () => (now >= race.laps ? null : now);
   const order = () => table.show(visible(race, all()), marked);
   let lap = null;
@@ -192,7 +190,7 @@ function story(one, { car, circuit, driver, says, options }, place) {
   // The gaps come apart, because the stored result does not hold them. Another race than this one is not used.
   ask("gaps", { calibration: options.calibration, pace: options.pace, seed: options.seed, scenario: one.scenario }).then((found) => {
     if (closed || !found || JSON.stringify(found.position) !== JSON.stringify(race.position)) return;
-    gaps = found.gap;
+    crossed = found.crossed;
     order();
   }).catch(() => {}).finally(() => table.host.classList.remove("waiting")); // without them, the standings have no gap
   return { close: () => { closed = true; view.close(); } };

@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
 from pitwall.io import files
-from ui import answers, catalog, gaps, options, store
+from ui import analysis, answers, catalog, gaps, options, store
 from ui.jobs import Busy, Jobs
 from ui.tabs import MAP, TABS
 
@@ -81,6 +81,15 @@ def get_gaps(given):
     return files.json_ready(gaps.of_race(**options.check(given, checks)))
 
 
+def get_laps(given):
+    return files.json_ready(analysis.laps(options.check(given, {"calibration": options.calibration})["calibration"]))
+
+
+def get_exits(given):
+    checked = options.check(given, {"calibration": options.calibration, "car": options.car})
+    return analysis.exits(checked["calibration"], checked["car"])
+
+
 def get_map(given):
     found = answers.track_map(options.check(given, MAP.options)["calibration"])
     if found is None:
@@ -107,6 +116,8 @@ class Handler(BaseHTTPRequestHandler):
             "/api/latest": get_latest,
             "/api/race": get_race,
             "/api/gaps": get_gaps,
+            "/api/laps": get_laps,
+            "/api/exits": get_exits,
             "/api/map": get_map,
             "/api/job": lambda _: self.jobs.now(),
             "/api/fresh": lambda _: is_fresh(),

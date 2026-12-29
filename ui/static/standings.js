@@ -1,25 +1,47 @@
-// The order of the race on a lap: position, driver, gap, and tyre. The rest of a driver appears when its
-// row is chosen. Everything comes from the race, with the names of `visible`.
-import { el, nameOf, ordinal, still, tyre } from "./lib.js";
+// The order of the race on a lap: position, driver, gap or interval, and tyre. The rest of a driver appears
+// when its row is chosen. Everything comes from the race, with the names of `visible`.
+import { draw, el, keep, nameOf, ordinal, recall, still, tyre } from "./lib.js";
+import { gapWords } from "./moment.js";
+
+const MODES = ["gap", "interval"];
+const swapIcon = () => draw("svg", { class: "swap", viewBox: "0 0 12 12", "aria-hidden": "true" },
+  draw("path", { d: "M3 4.5L6 1.5l3 3M3 7.5L6 10.5l3-3" }));
 
 // With `ages`, the laps of the tyres are in the row. With `follow`, the chosen driver is kept in sight.
-export function standings({ race, car, circuit, gapOf, onpick, ages = false, follow = false }) {
-  const host = el("ol", { class: ages ? "standings ages" : "standings", "aria-label": "Standings" });
+export function standings({ race, car, circuit, gaps, onpick, ages = false, follow = false }) {
+  let by = recall("gap-column", MODES), last = null;
+  const toggle = el("button", { type: "button", class: "gap-toggle", onclick: flip });
+  const head = el("div", { class: "timing-head" }, el("span", {}, "Pos"), el("span", {}, "Driver"), toggle,
+    el("span", { class: "tyre-head" }, "Tyre"), ages && el("span", { class: "age-head" }, "Age"));
+  const list = el("ol", { class: ages ? "standings ages" : "standings", "aria-label": "Standings" });
+  const host = el("div", { class: ages ? "timing ages" : "timing" }, head, list);
   let left = 0; // when the user last moved the list
-  for (const name of ["wheel", "touchmove", "pointerdown"]) host.addEventListener(name, () => { left = Date.now(); }, { passive: true });
-  function keep(row) {
+  for (const name of ["wheel", "touchmove", "pointerdown"]) list.addEventListener(name, () => { left = Date.now(); }, { passive: true });
+  function keepRow(row) {
     if (Date.now() - left < 6000) return;
-    const top = row.offsetTop - host.offsetTop;
-    if (top < host.scrollTop || top + row.offsetHeight > host.scrollTop + host.clientHeight) host.scrollTop = top - host.clientHeight / 2;
+    const top = row.offsetParent === list ? row.offsetTop : row.offsetTop - list.offsetTop;
+    if (top < list.scrollTop || top + row.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = top - list.clientHeight / 2;
   }
   const rows = new Map(Object.keys(race.position).map(Number).map((one) => {
     const button = el("button", { type: "button", class: "row-button", "aria-expanded": "false", onclick: () => onpick(one) });
     return [one, el("li", { class: one === car ? "mine" : null }, button)];
   }));
 
-  function gapText(one, i, lap, isOut) {
+  function paintHead() {
+    const label = by === "interval" ? "Interval" : "Gap";
+    toggle.title = by === "interval" ? "Show gap to the leader" : "Show interval to the car ahead";
+    toggle.setAttribute("aria-label", `${label}. ${toggle.title}`);
+    toggle.replaceChildren(label, swapIcon());
+  }
+  function flip() {
+    by = by === "gap" ? "interval" : "gap";
+    keep("gap-column", by);
+    paintHead();
+    if (last) show(...last);
+  }
+  function gapText(one, lap, isOut, out) {
     if (isOut) return `Out, lap ${lap}`;
-    return i === 0 ? "Leader" : gapOf(one, lap) || "";
+    return lap ? gapWords(gaps(one, lap, out), by) : "–";
   }
 
   // What appears when the row is chosen.
@@ -32,28 +54,31 @@ export function standings({ race, car, circuit, gapOf, onpick, ages = false, fol
       el("dt", {}, "Laps on these tyres"), el("dd", {}, age ?? (stops.length ? lap - stops.at(-1) + 1 : lap)));
   }
 
-  return {
-    host,
-    // `tyres` are those of a car whose stop is already known before it ends the lap.
-    show(shown, marked, tyres = {}) {
-      const before = new Map([...rows].map(([one, row]) => [one, row.offsetTop]));
-      shown.order.forEach((one, i) => {
-        const row = rows.get(one), button = row.firstElementChild, lap = shown.done[one], isOut = shown.out.includes(one);
-        const fitted = tyres[one] || { compound: shown.compound[one][lap - 1] || (lap ? "UNKNOWN" : race.compound[one][0]), age: shown.age[one][lap - 1] ?? null };
-        button.replaceChildren(el("span", {}, i + 1), el("span", { class: "name" }, nameOf(one, circuit)),
-          el("span", { class: "gap" }, gapText(one, i, lap, isOut)), tyre(fitted.compound), ages && el("span", { class: "age", title: "Laps on these tyres" }, fitted.age ?? ""));
-        button.setAttribute("aria-expanded", one === marked);
-        row.classList.toggle("gone", isOut);
-        row.querySelector("dl")?.remove();
-        if (one === marked && lap) row.append(details(one, shown, ages ? fitted.age : null));
-        if (host.children[i] !== row) host.insertBefore(row, host.children[i] || null);
-      });
-      if (follow) keep(rows.get(car));
-      if (still() || !host.offsetParent) return;
-      for (const [one, row] of rows) {
-        const moved = before.get(one) - row.offsetTop;
-        if (moved) row.animate([{ transform: `translateY(${moved}px)` }, { transform: "none" }], { duration: 220, easing: "ease-out" });
-      }
-    },
-  };
+  // `tyres` are those of a car whose stop is already known before it ends the lap.
+  function show(shown, marked, tyres = {}) {
+    last = [shown, marked, tyres];
+    const saved = recall("gap-column", MODES);
+    if (saved !== by) { by = saved; paintHead(); }
+    const before = new Map([...rows].map(([one, row]) => [one, row.offsetTop]));
+    shown.order.forEach((one, i) => {
+      const row = rows.get(one), button = row.firstElementChild, lap = shown.done[one], isOut = shown.out.includes(one);
+      const fitted = tyres[one] || { compound: shown.compound[one][lap - 1] || (lap ? "UNKNOWN" : race.compound[one][0]), age: shown.age[one][lap - 1] ?? null };
+      button.replaceChildren(el("span", {}, isOut ? "–" : i + 1), el("span", { class: "name" }, nameOf(one, circuit)),
+        el("span", { class: "gap" }, gapText(one, lap, isOut, shown.out)), tyre(fitted.compound), ages && el("span", { class: "age", title: "Laps on these tyres" }, fitted.age ?? ""));
+      button.setAttribute("aria-expanded", one === marked);
+      row.classList.toggle("gone", isOut);
+      row.querySelector("dl")?.remove();
+      if (one === marked && lap) row.append(details(one, shown, ages ? fitted.age : null));
+      if (list.children[i] !== row) list.insertBefore(row, list.children[i] || null);
+    });
+    if (follow) keepRow(rows.get(car));
+    if (still() || !list.offsetParent) return;
+    for (const [one, row] of rows) {
+      const moved = before.get(one) - row.offsetTop;
+      if (moved) row.animate([{ transform: `translateY(${moved}px)` }, { transform: "none" }], { duration: 220, easing: "ease-out" });
+    }
+  }
+
+  paintHead();
+  return { host, show };
 }

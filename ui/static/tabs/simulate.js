@@ -1,5 +1,14 @@
 // Full races from the grid: how likely each position is for every driver.
-import { COLORS, choice, countUp, draw, el, field, hideTip, nameOf, ordinal, percent, saveButton, showTip, text } from "../lib.js";
+import { COLORS, choice, countUp, draw, el, field, hideTip, keep, nameOf, ordinal, percent, recall, saveButton, showTip, text } from "../lib.js";
+
+const ORDERS = [["finish", "Expected finish"], ["grid", "Starting grid"]];
+const gridOf = (car, circuit) => circuit.drivers.find((one) => one.car === car)?.grid ?? null;
+
+export function ordered(cars, circuit, by) {
+  if (by !== "grid") return [...cars];
+  const place = (one) => gridOf(one.car, circuit) ?? Infinity;
+  return [...cars].sort((a, b) => (place(a) === place(b) ? 0 : place(a) - place(b)));
+}
 
 export default async function open(context) {
   const { view, stored, options, circuit, driver, notice, car, tab } = context;
@@ -16,10 +25,19 @@ export default async function open(context) {
   const { n, cars, left_out: leftOut } = stored.answer, mine = cars.find((one) => one.car === car);
   top.append(mine ? cards(mine, n) : el("div", { class: "panel empty" }, el("h2", {}, `${driver} does not take part`),
     el("p", {}, "The pace of this race is not known for this driver. Choose the pace known before it.")));
-  const chart = heatMap(cars, n, context);
+  let by = recall("simulate-order", ORDERS.map(([key]) => key));
+  const { host: chart, redraw } = heatMap(cars, n, context, () => by);
+  const picker = el("div", { class: "switch", role: "group", "aria-label": "Order of the table" },
+    ORDERS.map(([key, label]) => el("button", { type: "button", "aria-pressed": String(key === by), onclick: () => {
+      if (by === key) return;
+      by = key;
+      keep("simulate-order", key);
+      picker.querySelectorAll("button").forEach((button, i) => button.setAttribute("aria-pressed", String(ORDERS[i][0] === key)));
+      redraw();
+    } }, label)));
   view.append(el("section", { class: "panel heat" },
     el("header", {}, el("div", {}, el("h2", {}, "Every driver, every position"), el("p", {}, "How often each one finishes there, in %. Choose a row to change the driver.")),
-      el("div", { class: "tools" }, scale(cars), saveButton(() => chart.firstElementChild, () => ({ title: `Final positions in ${circuit.circuit}, ${n.toLocaleString("en")} races`, real: false, name: `positions_${options.calibration}` })))),
+      el("div", { class: "tools" }, picker, scale(cars), saveButton(() => chart.firstElementChild, () => ({ title: `Final positions in ${circuit.circuit}, ${n.toLocaleString("en")} races`, real: false, name: `positions_${options.calibration}` })))),
     chart, el("p", { class: "note" }, "Out: the races where the car retires. Each row adds up to 100% with it, except for rounding. An empty cell is under 0.5%.",
       leftOut.length ? ` Not in these races, because their pace is not known: ${leftOut.map((one) => nameOf(one, circuit)).join(", ")}. The cars behind them on the grid start one place higher.` : "")), context.asOf());
 }
@@ -52,9 +70,9 @@ function scale(cars) {
 
 const SUMS = [["Win", "win"], ["Podium", "podium"], ["Points", "in_points"], ["Finish", "finish"], ["Stops", "stops"]];
 
-function heatMap(cars, n, { circuit, car, change }) {
+function heatMap(cars, n, { circuit, car, change }, order) {
   const host = el("div", { class: "chart" }), chart = draw("svg", { role: "group", "aria-label": "Chance of each final position, in %" });
-  const size = cars[0].positions.length, left = 126, row = innerHeight < 900 ? 25 : 28, top = 30, best = most(cars);
+  const size = cars[0].positions.length, gridX = 142, left = 168, row = innerHeight < 900 ? 25 : 28, top = 30, best = most(cars);
   const small = { fill: COLORS.quiet, "text-anchor": "middle", "font-size": 11 };
   host.append(chart);
 
@@ -66,22 +84,24 @@ function heatMap(cars, n, { circuit, car, change }) {
       [[COLORS.ground, share >= 0.005 ? 1 : 0.35], [COLORS.heat, share >= 0.005 ? strength(share, best).toFixed(3) : 0]].map(([fill, opacity]) =>
         draw("rect", { x: x + 1, y: y + 1, width: wide - 2, height: row - 2, rx: 4, fill, "fill-opacity": opacity })),
       share >= 0.005 && text(x + wide / 2, y + row / 2 + 4, (100 * share).toFixed(0), { "text-anchor": "middle", fill: strength(share, best) > 0.6 ? COLORS.ground : COLORS.ink, "font-weight": 550 }));
-    const rows = cars.map((one, r) => {
-      const y = top + r * row, mine = one.car === car, name = nameOf(one.car, circuit), choose = () => { hideTip(); change({ car: one.car }); };
-      return draw("g", { class: mine ? "row mine" : "row", role: "button", tabindex: 0, "aria-pressed": String(mine), "aria-label": `${name}: win ${percent(one.win)}, points ${percent(one.in_points)}, out ${percent(one.out)}`, onclick: choose,
+    const rows = ordered(cars, circuit, order()).map((one, r) => {
+      const y = top + r * row, mine = one.car === car, name = nameOf(one.car, circuit), grid = gridOf(one.car, circuit), start = grid === null ? "–" : `P${grid}`, choose = () => { hideTip(); change({ car: one.car }); };
+      return draw("g", { class: mine ? "row mine" : "row", role: "button", tabindex: 0, "aria-pressed": String(mine),
+        "aria-label": `${name}, grid ${start}: win ${percent(one.win)}, points ${percent(one.in_points)}, out ${percent(one.out)}`, onclick: choose,
         onkeydown: (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); choose(); } } },
       draw("rect", { class: "back", x: 0, y, width, height: row, rx: 6, fill: mine ? COLORS.driver : COLORS.quiet, "fill-opacity": mine ? 0.14 : 0 }),
       mine && draw("rect", { x: 0, y: y + 4, width: 3, height: row - 8, rx: 1.5, fill: COLORS.driver }),
       text(14, y + row / 2 + 4, name, { fill: mine ? COLORS.driver : COLORS.ink, "font-weight": mine ? 750 : 450 }),
+      text(gridX, y + row / 2 + 4, start, small),
       one.positions.map((share, i) => cellAt(one, share, left + i * cell, cell, y, [["Finishes", ordinal(i + 1)], ["Chance", percent(share)],
         ["Or better", percent(one.positions.slice(0, i + 1).reduce((a, b) => a + b, 0))], ["Races", Math.round(share * n).toLocaleString("en")]])),
       cellAt(one, one.out, places + 14, out, y, [["Out", percent(one.out)], ["Races", Math.round(one.out * n).toLocaleString("en")]]),
       SUMS.map(([, key], i) => text(end + 20 + (i + 0.5) * sum, y + row / 2 + 4, key === "stops" ? one.stops.toFixed(1) : percent(one[key]), { "text-anchor": "middle", fill: mine ? COLORS.driver : COLORS.ink, "font-weight": mine ? 700 : 450 })));
     });
     chart.setAttribute("viewBox", `0 0 ${width} ${high + 2}`);
-    chart.replaceChildren(...cars[0].positions.map((_, i) => text(left + (i + 0.5) * cell, 17, i + 1, small)), text(places + 14 + out / 2, 17, "Out", { ...small, fill: COLORS.ink, "font-weight": 700 }),
+    chart.replaceChildren(text(gridX, 17, "Grid", small), ...cars[0].positions.map((_, i) => text(left + (i + 0.5) * cell, 17, i + 1, small)), text(places + 14 + out / 2, 17, "Out", { ...small, fill: COLORS.ink, "font-weight": 700 }),
       ...SUMS.map(([title], i) => text(end + 20 + (i + 0.5) * sum, 17, title, small)), ...rows);
   }
   new ResizeObserver(redraw).observe(host);
-  return host;
+  return { host, redraw };
 }

@@ -15,6 +15,40 @@ export function gapAt(race, car, lap) {
   return race.crossed[car][lap - 1] - first;
 }
 
+// Gap to the first car and interval to the car ahead (excluding `out`) at the end of `lap`,
+// without reading any time later than this car's crossing.
+export function gapsAt(crossed, car, lap, out = []) {
+  const mine = crossed?.[car]?.[lap - 1];
+  if (!lap || mine == null) return null;
+  const gone = new Set(out.map(Number)), self = Number(car);
+  let first = null, firstAt = Infinity, ahead = null, aheadAt = -Infinity;
+  for (const [other, times] of Object.entries(crossed)) {
+    const at = times?.[lap - 1];
+    if (at == null || at > mine) continue;
+    if (at < firstAt) { firstAt = at; first = other; }
+    const id = Number(other);
+    if (id !== self && !gone.has(id) && at < mine && at > aheadAt) { aheadAt = at; ahead = id; }
+  }
+  const more = (times) => Math.max(0, times.filter((second) => second != null && second <= mine).length - lap);
+  return {
+    gap: mine - firstAt,
+    interval: ahead === null ? null : mine - aheadAt,
+    lapsDown: more(crossed[first]),
+    lapsBehind: ahead === null ? null : more(crossed[ahead]),
+    ahead,
+  };
+}
+
+export function gapWords(found, by) {
+  if (!found) return "–";
+  const value = by === "interval" ? found.interval : found.gap;
+  const laps = by === "interval" ? found.lapsBehind : found.lapsDown;
+  if (value == null) return "–";
+  if (value === 0) return by === "interval" ? "–" : "Leader";
+  if (laps > 0) return `+${laps} ${laps === 1 ? "lap" : "laps"}`;
+  return `+${value.toFixed(1)}`;
+}
+
 // The laps that a set had before a lap, from those at its end. It can be a used one.
 const laps = (after) => (after === null ? null : after - 1);
 
