@@ -10,7 +10,7 @@
 
 **The validation.**
 
-- **No look-ahead in the decisions:** deleting everything after the decision does not change the recommendation, in the four circuits. The parameters of each circuit do come from the race that is followed, so it is not a clean backtest.
+- **No look-ahead in the decisions:** deleting everything after the decision does not change the recommendation, in the four circuits. The parameters of each circuit do come from the race that is followed, so it is not a clean backtest yet: see [To improve](#to-improve).
 - **Out of sample:** knowing the tyre wear lowers the error in stints left out of the fit from 0.753 to 0.437 s (Hungary). Safety cars and retirements happen as often as in races left out.
 - **Conditions set before seeing the result:** two ideas that looked good did not meet theirs and were left out, a [correction with the grid](reports/validation.md) and the [practice sessions](reports/practice.md), where each race was predicted only with earlier ones.
 
@@ -19,17 +19,26 @@
 **The limitations.**
 
 - It does not predict the result better than saying that everyone finishes where they started.
-- The advantage of the engine, 0.65 points per race, disappears if overtaking is easier than the model says, and the model does keep the cars too close together.
+- The advantage of the engine, 0.65 points per race, disappears if overtaking is easier than the model says, and the model does keep the cars too close together. Its replacement is the next step: see [To improve](#to-improve).
 - The 90% intervals of the time of a stint hold about 80% of the real ones.
 - There is only one race per circuit, and rain and red flags are not simulated.
 
 The figures and their errors are in [What is reliable and what is not](#what-is-reliable-and-what-is-not).
 
+### To improve
+
+Work in progress, in this order:
+
+1. **The traffic model.** Replace it with one that keeps the real gaps between cars. Then, measure again what the engine gains.
+2. **More circuits.** Seven more were tried and did not pass the checks. They will be tried again with the new traffic.
+3. **A clean backtest.** Fit each circuit on one season and follow its race of the next one. The pace of each car already comes from other races, but the tyre wear, the fuel, the time lost in the pits, and the traffic of a circuit come from the race that is followed. It needs the races of 2027.
+4. **The practice sessions.** The same [study](reports/practice.md), unchanged, with more races.
+
 ## What it does
 
 - **Full races:** thousands of simulated races from the real grid, with the probability of each final position.
 - **Questions:** what has to happen for a car to win, or to reach another target, and the story of one of those simulated races.
-- **Pitwall:** it follows a past race of 2026 with one car and, on each lap, recommends to continue or to pit for soft, medium, or hard tyres. It only uses what was known at that moment of the race.
+- **Pitwall:** it follows a past race of 2026 with one car and, on each lap, recommends to continue or to pit for soft, medium, or hard tyres. Of that race, it only sees what has happened up to that moment.
 
 > This is an unofficial project. It is not related to Formula 1 companies, the FIA, or any team. F1, FORMULA 1, and related marks are trade marks of Formula One Licensing B.V.
 
@@ -127,7 +136,7 @@ The time of each lap is a sum: pace of the car, fuel, tyre, traffic, and noise. 
 - **It is too sure of the total time of a stint (test C2).** The 90% intervals hold 79% of the real stints in Hungary, 80% in Spielberg, and 79% in Austin. Only Catalunya passes ([car](reports/car.md)).
 - **It does not know which compound is better.** In Hungary and Spielberg, no difference between compounds is larger than 1.6 errors, so trust the lap of a recommended stop more than its tyre ([car](reports/car.md)).
 - **Catalunya is the least reliable circuit.** The final positions are inside their interval 70 to 73% of the times, when the simulator says 87 to 88% ([pitwall](reports/pitwall.md)).
-- **It is not a clean test.** The parameters of each circuit come from the same race that is followed, because there is only one per circuit.
+- **It is not a clean test.** The parameters of each circuit come from the same race that is followed, because there is only one per circuit. See [To improve](#to-improve).
 
 Rain, red flags, sprints, penalties, and lapped cars as traffic are not simulated.
 
@@ -141,10 +150,15 @@ With coding agents, following [Agent Workflow Template](https://github.com/G-Hid
 
 ## Related work
 
-Alexander Heilmeier and co-authors published [race-simulation](https://github.com/TUMFTM/race-simulation), a lap-by-lap simulator in Python with strategy decisions by neural networks, and [time-discrete-race-simulator](https://github.com/heilmeiera/time-discrete-race-simulator), a proof of concept in Rust that advances in time steps instead of laps. The random part of the first one is described in A. Heilmeier, M. Graf, J. Betz, and M. Lienkamp, [*Application of Monte Carlo Methods to Consider Probabilistic Effects in a Race Simulation for Circuit Motorsport*](https://doi.org/10.3390/app10124229), Applied Sciences 10(12), 4229, 2020.
+The closest work is that of Alexander Heilmeier and co-authors: [race-simulation](https://github.com/TUMFTM/race-simulation), in Python, and [time-discrete-race-simulator](https://github.com/heilmeiera/time-discrete-race-simulator), a proof of concept in Rust that advances in time steps. The first one also simulates many races lap by lap, and it is the one compared here. The base is similar; the way to decide when to stop is not.
 
-- **What this project takes from the paper:** the lap time as a sum of effects, the order computed from the accumulated time, the log-logistic distribution for the pit stops, and the use of many simulated races. No code or parameters are copied. Its lap times under a VSC and a safety car, 1.4 and 1.6 times a normal lap, are only a comparison: here they are measured, 1.35 and 1.47 ([race](reports/race.md)).
-- **How it differs:** the parameters are fitted on races of 2026, instead of 2014 to 2019, and carry their errors into the simulations. Passing is drawn with a probability, instead of decided by a time threshold. Safety cars are drawn lap by lap, instead of before the race. And the decisions come from simulating each action from the current state of the race, not from a trained network.
+**What is different here:**
+
+- **The decision.** Each action is simulated from the current state of the race and compared with the same random numbers. There, the decisions come from trained neural networks.
+- **The doubt about the parameters.** They are fitted on races of 2026, instead of 2014 to 2019, and their errors enter the simulations.
+- **The events.** Passing is drawn with a probability, instead of decided by a time threshold, and safety cars are drawn lap by lap, instead of before the race.
+
+**What comes from their paper:** the lap time as a sum of effects, the order computed from the accumulated time, the log-logistic distribution for the pit stops, and the use of many simulated races. No code or parameters are copied. Their lap times under a VSC and a safety car, 1.4 and 1.6 times a normal lap, are only a comparison: here they are measured, 1.35 and 1.47 ([race](reports/race.md)). The paper is A. Heilmeier, M. Graf, J. Betz, and M. Lienkamp, [*Application of Monte Carlo Methods to Consider Probabilistic Effects in a Race Simulation for Circuit Motorsport*](https://doi.org/10.3390/app10124229), Applied Sciences 10(12), 4229, 2020.
 
 The visual interface was inspired by [f1-race-replay](https://github.com/IAmTomShaw/f1-race-replay), by Tom Shaw, which replays real races on a map. No code is copied.
 
