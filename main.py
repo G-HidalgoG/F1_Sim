@@ -80,6 +80,12 @@ def main():
     shown.add_argument("--port", type=int, default=8063)
     shown.add_argument("--no-browser", action="store_true", help="only start the server")
     shown.add_argument("--phone", action="store_true", help="also allow the Tailscale name of this computer")
+    shown.add_argument("--export", metavar="FOLDER", help="write a static copy of the interface into this folder")
+    shown.add_argument("--calibration", help="with --export, export only this calibration")
+    shown.add_argument("--pace", choices=("race", "before"), help="with --export, export only this pace")
+    shown.add_argument("--races", type=int, help="with --export, export only this number of races")
+    shown.add_argument("--seed", type=int, help="with --export, export only this seed")
+    shown.add_argument("--targets", nargs="+", help="with --export, export only these targets")
     args = parser.parse_args()
     if args.command == "pitwall":
         run_pitwall(args, parser)
@@ -88,6 +94,24 @@ def main():
         run_compare(args, parser)
         return
     if args.command == "ui":
+        if args.export:
+            from pathlib import Path
+
+            from ui import export
+
+            try:
+                done = export.export(
+                    Path(args.export),
+                    calibration=args.calibration,
+                    pace=args.pace,
+                    races=args.races,
+                    seed=args.seed,
+                    targets=args.targets,
+                )
+            except ValueError as error:
+                parser.error(str(error))
+            print(f"Exported to {done['folder']}: {done['counts']}")
+            return
         from ui import server  # only here: nothing else needs it
 
         server.serve(args.port, not args.no_browser, args.phone)

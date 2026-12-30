@@ -1,5 +1,5 @@
 // What has to happen for a driver to reach a target: the answer, the events, and five races to look at.
-import { COLORS, TARGETS, ask, choice, countUp, draw, el, field, hideTip, onResize, ordinal, percent, saveButton, showTip, still, text, units } from "../lib.js";
+import { COLORS, DEMO, TARGETS, ask, choice, countUp, draw, el, field, hideTip, onResize, ordinal, percent, saveButton, showTip, still, text, units } from "../lib.js";
 import { gapsAt } from "../moment.js";
 import { player, raceView, toldUntil, visible } from "../race_view.js";
 import { standings } from "../standings.js";
@@ -30,8 +30,22 @@ export default async function open(context) {
   view.append(context.asOf());
 }
 
-function controls({ options, change, run, stored, choices }) {
+function controls({ options, change, run, stored, choices, catalog }) {
   const given = { ...options };
+  if (DEMO) {
+    const avail = (catalog.available?.explain || []).filter((one) => one.calibration === options.calibration && Number(one.car) === Number(options.car));
+    const unique = (key) => [...new Set(avail.map((one) => one[key]))];
+    const targetKeys = new Set(unique("target").map(String));
+    const targets = TARGETS.filter(([key]) => targetKeys.has(String(key)));
+    const paces = [["race", "Of this race"], ["before", "Known before it"]].filter(([key]) => unique("pace").includes(key));
+    choices([
+      ["Question", field("Target", choice(targets, options.target, (target) => change({ target, story: null })))],
+      ["Simulation", field("Races", choice(unique("races").map((n) => [n, Number(n).toLocaleString("en")]), options.races, (races) => change({ races, story: null }))),
+        field("Pace", choice(paces, options.pace, (pace) => change({ pace, story: null }))),
+        field("Seed", choice(unique("seed").map((s) => [s, String(s)]), options.seed, (seed) => change({ seed, story: null })))],
+    ], "", () => {});
+    return;
+  }
   const number = (name, attributes) => el("input", { type: "number", value: options[name], oninput: (event) => { given[name] = event.target.value; }, ...attributes });
   choices([
     ["Question", field("Target", choice(TARGETS, options.target, (target) => change({ target, story: null })))],

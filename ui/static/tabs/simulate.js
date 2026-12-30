@@ -1,5 +1,5 @@
 // Full races from the grid: how likely each position is for every driver.
-import { COLORS, choice, countUp, draw, el, field, hideTip, keep, nameOf, onResize, ordinal, percent, recall, saveButton, showTip, text, units } from "../lib.js";
+import { COLORS, DEMO, choice, countUp, draw, el, field, hideTip, keep, nameOf, onResize, ordinal, percent, recall, saveButton, showTip, text, units } from "../lib.js";
 
 const ORDERS = [["finish", "Expected finish"], ["grid", "Starting grid"]];
 const gridOf = (car, circuit) => circuit.drivers.find((one) => one.car === car)?.grid ?? null;
@@ -42,8 +42,18 @@ export default async function open(context) {
       leftOut.length ? ` Not in these races, because their pace is not known: ${leftOut.map((one) => nameOf(one, circuit)).join(", ")}. The cars behind them on the grid start one place higher.` : "")), context.asOf());
 }
 
-function controls({ options, change, run, stored, choices }) {
+function controls({ options, change, run, stored, choices, catalog }) {
   const given = { ...options };
+  if (DEMO) {
+    const avail = (catalog.available?.simulate || []).filter((one) => one.calibration === options.calibration);
+    const unique = (key) => [...new Set(avail.map((one) => one[key]))];
+    const paces = [["race", "Of this race"], ["before", "Known before it"]].filter(([key]) => unique("pace").includes(key));
+    choices([["Simulation",
+      field("Races", choice(unique("races").map((n) => [n, Number(n).toLocaleString("en")]), options.races, (races) => change({ races }))),
+      field("Pace", choice(paces, options.pace, (pace) => change({ pace }))),
+      field("Seed", choice(unique("seed").map((s) => [s, String(s)]), options.seed, (seed) => change({ seed })))]], "", () => {});
+    return;
+  }
   const number = (name, attributes) => el("input", { type: "number", value: options[name], oninput: (event) => { given[name] = event.target.value; }, ...attributes });
   choices([["Simulation", field("Races", number("races", { min: 100, max: 1000000, step: 100 })),
     field("Pace", choice([["race", "Of this race"], ["before", "Known before it"]], options.pace, (pace) => change({ pace }))),

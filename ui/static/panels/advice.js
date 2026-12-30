@@ -1,5 +1,5 @@
 // What to do on the next lap, by how much, and what the team did.
-import { ACTIONS, FITS, el, nameOf, ordinal, signed, tyre } from "../lib.js";
+import { ACTIONS, DEMO, FITS, el, nameOf, ordinal, signed, tyre } from "../lib.js";
 
 const lower = (action) => ACTIONS[action].toLowerCase();
 export const teamDid = (one) => (one.team ? ACTIONS[one.team].replace("Stop", "Stopped") : "Continued");
@@ -16,8 +16,9 @@ export default function (context) {
     if (finished) return body.replaceChildren(words(`Finished ${ordinal(race.result[car] ?? place)}`,
       `${race.result[car] !== place ? `He crossed the line ${ordinal(place)}: this is the official result. ` : ""}${driver} started ${ordinal(race.grid[car])}.`));
     if (!decisions.length) {
-      return body.replaceChildren(words("Not calculated yet", "It takes about a second per lap."),
-        el("button", { type: "button", class: "main", onclick: () => run() }, `Calculate the advice for ${driver}`));
+      const parts = [words("Not calculated yet", DEMO ? "Not included in this demo." : "It takes about a second per lap.")];
+      if (!DEMO) parts.push(el("button", { type: "button", class: "main", onclick: () => run() }, `Calculate the advice for ${driver}`));
+      return body.replaceChildren(...parts);
     }
     if (!one) return body.replaceChildren(words(`Starts ${ordinal(race.grid[car])}`, `The first advice comes during lap ${lap}, for the next one.`));
     body.replaceChildren(...advised(one, known, later), asOf() || "");

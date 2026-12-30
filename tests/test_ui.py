@@ -17,7 +17,7 @@ from pitwall import calibration, explain, monte_carlo, policies, story, tracking
 from pitwall.core_numba import simulate
 from pitwall.engines import rollout
 from pitwall.io import files, races
-from ui import analysis, answers, catalog, options, server, store, tabs
+from ui import analysis, answers, catalog, export, options, server, store, tabs
 from ui.jobs import Busy, Jobs
 
 AUSTIN = "2026_austin"
@@ -518,6 +518,15 @@ def test_u8_pitwall_never_imports_from_ui():
         assert not re.search(r"^\s*(from|import) ui\b", path.read_text(), re.MULTILINE), path
 
 
+ALLOWED_EXTERNAL_LINKS = {
+    "http://www.w3.org/2000/svg",
+    "https://github.com/G-HidalgoG/F1_Sim",
+    "https://openf1.org",
+    "https://github.com/jolpica/jolpica-f1",
+    "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+}
+
+
 def test_u8_the_page_loads_nothing_from_outside_and_names_no_circuit_or_driver():
     circuits = catalog.everything()
     names = {driver["name"] for one in circuits for driver in one["drivers"]}
@@ -526,7 +535,8 @@ def test_u8_the_page_loads_nothing_from_outside_and_names_no_circuit_or_driver()
         if path.is_file():
             content = path.read_text()
             links = set(re.findall(r"https?://[^\"'\s)]+", content))
-            assert links <= {"http://www.w3.org/2000/svg"}, path
+            assert links <= ALLOWED_EXTERNAL_LINKS, path
+            assert not re.search(r"(?:src=|url\(|fetch\(|<link[^>]+href=)[\"']?https?://", content), path
             assert not [
                 name for name in names if re.search(rf"\b{name}\b", content, re.IGNORECASE)
             ], path
@@ -558,7 +568,7 @@ def test_u10_the_gaps_are_those_of_the_simulated_race(ask):
 
 def test_u11_the_fonts_are_served_and_have_their_license(ask):
     fonts = sorted(server.FONTS.glob("*.ttf"))
-    asked = re.findall(r'url\("/fonts/([^"]+)"\)', (server.STATIC / "style.css").read_text())
+    asked = re.findall(r'url\("fonts/([^"]+)"\)', (server.STATIC / "style.css").read_text())
     assert sorted(asked) == [font.name for font in fonts] and len(fonts) == 2
     for font in fonts:
         license_of = font.with_name(f"{font.stem}-OFL.txt")
@@ -1116,3 +1126,108 @@ for (const [car, times] of Object.entries(crossed)) {
   }
 }
 """
+
+
+# U16: static export
+
+
+def test_u16_export_has_every_file_the_page_asks_for_and_matches_russell(tmp_path, results, monkeypatch):
+    """Exporting stored results writes every file the page asks for, refuses non-empty non-export
+    folders, and produces numbers identical to the program for Russell."""
+    moments = tracking.decision_moments
+    monkeypatch.setattr(tracking, "decision_moments", lambda raw, car: Laps(moments(raw, car), [2, 23]))
+    made_with = store.fingerprint(AUSTIN)
+
+    explain_opts = {"calibration": AUSTIN, "pace": "race", "car": CAR, "target": "podium", "races": 100, "seed": 0}
+    sim_opts = {"calibration": AUSTIN, "pace": "race", "races": 100, "seed": 0}
+    pw_opts = {"calibration": AUSTIN, "car": CAR, "seed": 0}
+
+    exp_ans = answers.what_has_to_happen(explain_opts, nothing)
+    sim_ans = answers.simulate(sim_opts, nothing)
+    pw_ans = answers.pitwall(pw_opts, nothing)
+    store.save("explain", explain_opts, made_with, exp_ans)
+    store.save("simulate", sim_opts, made_with, sim_ans)
+    store.save("pitwall", pw_opts, made_with, pw_ans)
+
+    # Refuses a non-empty folder that is not an earlier export.
+    not_empty = tmp_path / "occupied"
+    not_empty.mkdir()
+    (not_empty / "keep.txt").write_text("hello")
+    with pytest.raises(ValueError, match="not empty"):
+        export.export(not_empty)
+    assert (not_empty / "keep.txt").read_text() == "hello"
+
+    out = tmp_path / "demo"
+    export.export(out, calibration=AUSTIN, pace="race", races=100, seed=0, targets=["podium"])
+
+    # Static files, relative paths, demo marker, and fonts with their licenses.
+    html = (out / "index.html").read_text()
+    assert 'data-demo="1"' in html
+    assert 'href="style.css"' in html and 'href="page.css"' in html and 'src="app.js"' in html
+    for font in server.FONTS.glob("*.ttf"):
+        assert (out / "fonts" / font.name).is_file()
+        assert (out / "fonts" / f"{font.stem}-OFL.txt").is_file()
+
+    # Every JSON file the page asks for exists under data/.
+    cat = json.loads((out / export.static_path("catalog")).read_text())
+    assert cat["demo"] is True and [c["calibration"] for c in cat["circuits"]] == [AUSTIN]
+    for tab in tabs.TABS:
+        latest = json.loads((out / export.static_path("latest", {"tab": tab.name})).read_text())
+        assert latest == cat["available"][tab.name] and len(latest) == 1
+        for opt in latest:
+            assert (out / export.static_path("answer", {"tab": tab.name, **opt})).is_file()
+
+    # Gaps for every explain story, and pitwall race / exits / laps.
+    exp_exported = json.loads((out / export.static_path("answer", {"tab": "explain", **explain_opts})).read_text())
+    for one in exp_exported["answer"]["races"]:
+        gaps_file = out / export.static_path(
+            "gaps", {"calibration": AUSTIN, "pace": "race", "seed": 0, "scenario": one["scenario"]}
+        )
+        assert gaps_file.is_file()
+    assert (out / export.static_path("race", {"calibration": AUSTIN, "car": CAR})).is_file()
+    assert (out / export.static_path("exits", {"calibration": AUSTIN, "car": CAR})).is_file()
+    assert (out / export.static_path("laps", {"calibration": AUSTIN})).is_file()
+
+    # Three numbers of Russell match the program exactly.
+    sim_exported = json.loads((out / export.static_path("answer", {"tab": "simulate", **sim_opts})).read_text())
+    pw_exported = json.loads((out / export.static_path("answer", {"tab": "pitwall", **pw_opts})).read_text())
+    live_exp = server.get_answer({"tab": "explain", **{k: str(v) for k, v in explain_opts.items()}})
+    live_sim = server.get_answer({"tab": "simulate", **{k: str(v) for k, v in sim_opts.items()}})
+    live_pw = server.get_answer({"tab": "pitwall", **{k: str(v) for k, v in pw_opts.items()}})
+
+    # 1. Russell's podium probability in Explain
+    assert exp_exported["answer"]["probability"]["value"] == live_exp["answer"]["probability"]["value"]
+    # 2. Russell's expected finish in Simulate
+    exp_russell = next(c for c in sim_exported["answer"]["cars"] if c["car"] == CAR)
+    live_russell = next(c for c in live_sim["answer"]["cars"] if c["car"] == CAR)
+    assert exp_russell["position"] == live_russell["position"]
+    # 3. Russell's pitwall advice value on lap 23
+    exp_lap23 = next(d for d in pw_exported["answer"]["decisions"] if d["lap"] == 23)
+    live_lap23 = next(d for d in live_pw["answer"]["decisions"] if d["lap"] == 23)
+    assert exp_lap23["advice"]["values"] == live_lap23["advice"]["values"]
+
+    # Re-exporting over an earlier export succeeds and removes stale files.
+    (out / "stale.txt").write_text("old")
+    export.export(out, calibration=AUSTIN, pace="race", races=100, seed=0, targets=["podium"])
+    assert not (out / "stale.txt").exists() and (out / "index.html").is_file()
+
+
+@needs_node
+def test_u16_static_path_matches_between_python_and_js(tmp_path):
+    """The JS `staticPath` in `lib.js` produces the exact same relative paths as Python `export.static_path`."""
+    cases = [
+        ("catalog", None),
+        ("latest", {"tab": "explain"}),
+        ("answer", {"tab": "pitwall", "calibration": AUSTIN, "car": 63, "seed": 0}),
+        ("gaps", {"calibration": AUSTIN, "pace": "race", "seed": 0, "scenario": 38111}),
+        ("exits", {"calibration": AUSTIN, "car": 63}),
+    ]
+    expected = [export.static_path(ep, given) for ep, given in cases]
+    script = """
+import { readFileSync } from "fs";
+import assert from "assert";
+import { staticPath } from "./lib.js";
+const { cases, expected } = JSON.parse(readFileSync("check.json"));
+cases.forEach(([ep, given], i) => assert.strictEqual(staticPath(ep, given), expected[i]));
+"""
+    run_in_page(tmp_path, script, check={"cases": cases, "expected": expected})

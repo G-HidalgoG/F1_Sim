@@ -75,11 +75,27 @@ export function keep(name, value) {
   try { localStorage.setItem(`pitwall-${name}`, value); } catch { /* the browser does not allow it */ }
 }
 
+export const DEMO = typeof document !== "undefined" && document.documentElement.hasAttribute("data-demo");
+
+export function staticPath(path, given) {
+  const parts = Object.entries(given || {})
+    .filter(([, value]) => value !== null && value !== undefined)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, value]) => `${key}=${value}`);
+  return `data/${[path, ...parts].join("~")}.json`;
+}
+
+// One place decides whether to ask the server or read the exported files.
 export async function ask(path, given) {
-  const response = await fetch(`/api/${path}${given ? `?${new URLSearchParams(given)}` : ""}`);
-  const found = await response.json();
+  if (DEMO) {
+    if (path === "fresh") return true;
+    if (path === "job") return { state: "idle" };
+  }
+  const url = DEMO ? staticPath(path, given) : `/api/${path}${given ? `?${new URLSearchParams(given)}` : ""}`;
+  const response = await fetch(url);
   if (response.status === 404) return null;
-  if (!response.ok) throw new Error(found.error);
+  const found = await response.json();
+  if (!response.ok) throw new Error(found.error || response.statusText);
   return found;
 }
 export async function send(path, body) {
@@ -153,7 +169,7 @@ export const positionOf = (target) => ({ win: 1, podium: 3, points: 10 })[target
 let letters = null;
 function ownFonts() {
   const one = async (name, file, axes) => {
-    const bytes = await (await fetch(`/fonts/${file}`)).blob();
+    const bytes = await (await fetch(`fonts/${file}`)).blob();
     const url = await new Promise((done) => { const reader = new FileReader(); reader.onload = () => done(reader.result); reader.readAsDataURL(bytes); });
     return `@font-face{font-family:"${name}";src:url("${url}");${axes}}`;
   };

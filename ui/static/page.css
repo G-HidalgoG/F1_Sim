@@ -498,5 +498,21 @@
   .tile.grown > .timing :is(.timing-head, .standings) { min-width: 44rem; }
 }
 
+/* Demo mode: label in header and attribution footer */
+.tag.demo { color: var(--quiet); white-space: nowrap; }
+.tag.demo a { color: var(--driver); text-decoration: none; }
+.tag.demo a:hover { text-decoration: underline; }
+[data-demo] .simulation select { min-width: 6.5rem; }
+[data-room~=small] .tag.demo { white-space: normal; height: auto; padding-block: var(--s1); }
+.demo-footer {
+  flex: none; max-width: 111.5rem; width: 100%; margin: 0 auto; padding: var(--s3) var(--s8) var(--s5);
+  border-top: 1px solid var(--rule); color: var(--quiet);
+  font: 450 var(--t11)/1.5 var(--mono); font-stretch: 75%;
+}
+.demo-footer a { color: var(--ink); text-decoration: underline; text-underline-offset: 0.15em; }
+.demo-footer a:hover { color: var(--driver); }
+[data-tab=pitwall] .demo-footer { max-width: none; padding: var(--s2) var(--s4); }
+[data-room~=small] .demo-footer { padding-inline: var(--s4); }
+
 /* Clean view, to record the screen */
-.clean .tabs, .clean #clean, .clean:not([data-tab=pitwall]) .options, .clean .options :is(fieldset, .limits), .clean .limits, .clean .save, .clean .made, .clean .cards, .clean .job, .clean .goal, .clean .spoil, .clean .grow, .clean .events > footer, .clean .says, .clean .has-story > :not(.stories), .clean .stories > :not(.story) { display: none; }
+.clean .tabs, .clean #clean, .clean .demo-footer, .clean:not([data-tab=pitwall]) .options, .clean .options :is(fieldset, .limits), .clean .limits, .clean .save, .clean .made, .clean .cards, .clean .job, .clean .goal, .clean .spoil, .clean .grow, .clean .events > footer, .clean .says, .clean .has-story > :not(.stories), .clean .stories > :not(.story) { display: none; }

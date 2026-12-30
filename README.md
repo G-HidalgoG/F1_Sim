@@ -4,6 +4,8 @@
 
 ![The pitwall following Russell in Austin 2026](reports/pitwall_screen.png)
 
+Live demo: https://g-hidalgog.github.io/F1_Sim/
+
 ## In short
 
 **The problem.** A sequential decision under uncertainty: on each lap, continue or pit for soft, medium, or hard tyres. Overtakes, pit stop times, safety cars, retirements, and the noise of each lap are random, and the parameters are only known with an error. Dynamic programming gives the best plan for a car alone. Then a Monte Carlo rollout simulates each action up to 4,000 times against the rivals, with common random numbers, and leaves that plan only if the gain is larger than the noise of the simulation.
@@ -110,6 +112,7 @@ Eight races take about 3 minutes and are only a trial: they are too few to compa
 - **Results** are stored in `results/ui/` and open again at once. If the calibration or the code changes, they are marked as out of date.
 - **The map** needs the positions of the cars from OpenF1. The page downloads them when asked, once per race, in about 2 minutes.
 - **The pitwall hides what comes later** in the race, unless a switch says otherwise.
+- **Static demo:** `python main.py ui --export <folder>` writes a self-contained static copy (HTML, CSS, JS, fonts with licenses, and JSON files for the stored results) that runs without a server, e.g. on GitHub Pages. Optional flags `--calibration`, `--pace`, `--races`, `--seed`, and `--targets` restrict what is exported; for example: `python main.py ui --export demo --calibration 2026_austin --pace race --races 100000 --seed 0 --targets win podium points`.
 
 It needs no more libraries, and loads nothing from the internet except that download: its two fonts, Anybody and Martian Mono, are in `ui/fonts/` with their open license. The design is in [`specs/ui.md`](specs/ui.md).
 

@@ -1,11 +1,11 @@
 /* The look of the whole interface: tokens first, then the pieces. The charts read their colours and
    fonts from here too (COLORS and FONT in lib.js). Where each piece goes is in page.css. */
 
-@font-face { font-family: "Anybody"; src: url("/fonts/Anybody.ttf"); font-weight: 100 900; font-stretch: 50% 150%; font-display: block;
+@font-face { font-family: "Anybody"; src: url("fonts/Anybody.ttf"); font-weight: 100 900; font-stretch: 50% 150%; font-display: block;
   ascent-override: 92%; descent-override: 24%; /* so that capitals are centred */
   /* Its plus, plus-minus, and minus are tiny: they come from the other one. */
   unicode-range: U+0-2A, U+2C-B0, U+B2-2211, U+2213-FFFF; }
-@font-face { font-family: "Martian Mono"; src: url("/fonts/MartianMono.ttf"); font-weight: 100 800; font-stretch: 75% 112.5%; font-display: block; }
+@font-face { font-family: "Martian Mono"; src: url("fonts/MartianMono.ttf"); font-weight: 100 800; font-stretch: 75% 112.5%; font-display: block; }
 
 :root {
   /* Ground and blue greys */

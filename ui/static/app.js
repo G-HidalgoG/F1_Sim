@@ -1,7 +1,7 @@
 // The header, the options, the address, the calculation that is running, and which tab is open. Each tab is a file in
 // tabs/ with an `open(context)` function, which draws into `context.view`.
 import { sizeControl } from "./size.js";
-import { ask, choice, el, field, hideTip, named, nameOf, send } from "./lib.js";
+import { DEMO, ask, choice, el, field, hideTip, named, nameOf, send } from "./lib.js";
 
 const $ = (id) => document.getElementById(id);
 const DEFAULTS = { target: "win", races: 100000, pace: "race", seed: 0 };
@@ -43,6 +43,14 @@ async function route() {
   if (turn !== opened) return;
   const all = { ...DEFAULTS, ...latest, ...remembered[tab.name], ...given, calibration: circuit.calibration };
   all.car = Number(car || latest?.car || circuit.drivers[0].car);
+  if (DEMO) {
+    Object.assign(all, pickAvailable(tab.name, all));
+    if (tab.name === "simulate" && all.pace === "race") {
+      const ok = circuit.drivers.find((d) => d.car === Number(all.car) && d.simulated);
+      if (!ok) all.car = (circuit.drivers.find((d) => d.simulated) || circuit.drivers[0]).car;
+    }
+    all.car = Number(all.car);
+  }
   options = { calibration: all.calibration, car: all.car };
   const needed = Object.fromEntries(tab.options.map((name) => [name, all[name]]));
   asked = needed;
@@ -52,6 +60,21 @@ async function route() {
   document.body.classList.toggle("clean", "clean" in extra);
   bar(circuit);
   await open(turn, circuit, needed);
+}
+
+function pickAvailable(tabName, desired) {
+  const avail = catalog.available?.[tabName] || [];
+  if (!avail.length) return {};
+  const keys = ["calibration", "car", "target", "pace", "races", "seed"].filter((k) => k in avail[0]);
+  let best = avail[0], bestScore = -1;
+  for (const one of avail) {
+    let score = 0;
+    for (const k of keys) {
+      if (desired[k] !== undefined && String(one[k]) === String(desired[k])) score += (k === "car" ? 4 : k === "target" ? 2 : 1);
+    }
+    if (score > bestScore) { bestScore = score; best = one; }
+  }
+  return best;
 }
 
 // The last results open at once: without options in the address, those of the last one stored.
@@ -98,7 +121,7 @@ function asOf(stored, needed) {
   if (!stored?.answer) return null;
   const made = `Calculated on ${stored.made.replace("T", " at ")}.`;
   const title = `Calibration ${stored.options.calibration} (${stored.fingerprint.config}), code ${stored.fingerprint.code}`;
-  if (!stored.changed.length) return el("p", { class: "made", title }, made);
+  if (!stored.changed.length || DEMO) return el("p", { class: "made", title }, made);
   const what = stored.changed.map((part) => ({ config: "the calibration", code: "the code" })[part]).join(" and ");
   return el("p", { class: "made old", title }, `Out of date: ${what} changed after this. `,
     el("button", { onclick: () => run(tab.name, needed) }, "Calculate again"), ` ${made}`);
@@ -108,9 +131,19 @@ function bar(circuit) {
   const same = (one) => one.race === circuit.race;
   const races = catalog.circuits.filter((one, i, all) => all.findIndex((other) => other.race === one.race) === i);
   const go = (values) => { const { car } = options; tabChange(tab.name, { calibration: circuit.calibration, car, ...values }); };
+  let drivers = circuit.drivers;
+  if (DEMO) {
+    const avail = (catalog.available?.[tab.name] || []).filter((one) => one.calibration === circuit.calibration);
+    if (avail.length && "car" in avail[0]) {
+      const cars = new Set(avail.map((one) => Number(one.car)));
+      drivers = drivers.filter((d) => cars.has(d.car));
+    } else if (tab.name === "simulate" && asked.pace === "race") {
+      drivers = drivers.filter((d) => d.simulated);
+    }
+  }
   $("options").replaceChildren(group("Race",
     field("Circuit", choice(races.map((one) => [one.calibration, one.circuit]), races.find(same).calibration, (calibration) => go({ calibration }))),
-    field("Driver", choice(circuit.drivers.map((d) => [d.car, `${d.name} ${d.car}`]), options.car, (car) => go({ car }))),
+    field("Driver", choice(drivers.map((d) => [d.car, `${d.name} ${d.car}`]), options.car, (car) => go({ car }))),
     field("Calibration", choice(catalog.circuits.filter(same).map((one) => [one.calibration, one.calibration]),
       circuit.calibration, (calibration) => go({ calibration })))));
   $("options").onsubmit = (event) => event.preventDefault();
@@ -122,8 +155,9 @@ const group = (title, ...fields) => el("fieldset", { class: { Question: "questio
 
 // What a tab adds to the panel of the options: its groups, and the only main button of the page.
 function choices(groups, words, submit) {
-  $("options").append(...groups.map(([title, ...fields]) => group(title, ...fields)), el("button", { class: "main" }, words));
-  $("options").onsubmit = (event) => { event.preventDefault(); submit(); };
+  $("options").append(...groups.map(([title, ...fields]) => group(title, ...fields)));
+  if (!DEMO) $("options").append(el("button", { class: "main" }, words));
+  $("options").onsubmit = (event) => { event.preventDefault(); if (!DEMO) submit(); };
 }
 // Another circuit or driver keeps the tab and its options, but not what was open inside.
 function tabChange(name, values) {
@@ -191,10 +225,20 @@ $("clean").addEventListener("click", () => clean(true));
 document.addEventListener("keydown", (event) => { if (event.key === "Escape") { clean(false); $("limits").open = false; } });
 window.addEventListener("hashchange", route);
 
+if (DEMO) {
+  $("status").after(el("span", { class: "tag demo" }, "Demo: results already calculated · ",
+    el("a", { href: "https://github.com/G-HidalgoG/F1_Sim", target: "_blank", rel: "noopener" }, "Repository")));
+  document.body.append(el("footer", { class: "demo-footer" },
+    "Data from ", el("a", { href: "https://openf1.org", target: "_blank", rel: "noopener" }, "OpenF1"),
+    " and ", el("a", { href: "https://github.com/jolpica/jolpica-f1", target: "_blank", rel: "noopener" }, "Jolpica F1"),
+    ". Results under ", el("a", { href: "https://creativecommons.org/licenses/by-nc-sa/4.0/", target: "_blank", rel: "noopener" }, "CC BY-NC-SA 4.0"),
+    ". Unofficial project, not related to Formula 1."));
+}
+
 catalog = await ask("catalog");
 if (catalog.circuits.length) {
   await route();
-  if (document.body.dataset.tab !== "old") watch();
+  if (!DEMO && document.body.dataset.tab !== "old") watch();
 } else {
   $("view").replaceChildren(el("p", { class: "wrong" }, "No calibrated circuit has its race stored. Download one with: python main.py data --circuit <circuit>"));
 }
