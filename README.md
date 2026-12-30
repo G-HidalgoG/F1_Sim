@@ -1,6 +1,31 @@
 # F1 race simulator and pitwall
 
-It simulates a Formula 1 race lap by lap, from any moment to the end. It is used in three ways:
+**When should a car pit?** This project simulates Formula 1 races lap by lap, with parameters fitted on real races of 2026 and their errors, and recommends on each lap whether to continue or to stop.
+
+![The pitwall following Russell in Austin 2026](reports/pitwall_screen.png)
+
+## In short
+
+**The problem.** A sequential decision under uncertainty: on each lap, continue or pit for soft, medium, or hard tyres. Overtakes, pit stop times, safety cars, retirements, and the noise of each lap are random, and the parameters are only known with an error. Dynamic programming gives the best plan for a car alone. Then a Monte Carlo rollout simulates each action up to 4,000 times against the rivals, with common random numbers, and leaves that plan only if the gain is larger than the noise of the simulation.
+
+**The validation.**
+
+- **No look-ahead in the decisions:** deleting everything after the decision does not change the recommendation, in the four circuits. The parameters of each circuit do come from the race that is followed, so it is not a clean backtest.
+- **Out of sample:** knowing the tyre wear lowers the error in stints left out of the fit from 0.753 to 0.437 s (Hungary). Safety cars and retirements happen as often as in races left out.
+- **Conditions set before seeing the result:** two ideas that looked good did not meet theirs and were left out, a [correction with the grid](reports/validation.md) and the [practice sessions](reports/practice.md), where each race was predicted only with earlier ones.
+
+**The speed.** 10,000 full races of 22 cars and 70 laps in 0.25 s, with Numba on a laptop (i7-14700HX, 28 threads). With one thread, 223 µs per race, 120 times less than the NumPy version. This leaves out compiling and drawing the parameters ([times](reports/timings.md)).
+
+**The limitations.**
+
+- It does not predict the result better than saying that everyone finishes where they started.
+- The advantage of the engine, 0.65 points per race, disappears if overtaking is easier than the model says, and the model does keep the cars too close together.
+- The 90% intervals of the time of a stint hold about 80% of the real ones.
+- There is only one race per circuit, and rain and red flags are not simulated.
+
+The figures and their errors are in [What is reliable and what is not](#what-is-reliable-and-what-is-not).
+
+## What it does
 
 - **Full races:** thousands of simulated races from the real grid, with the probability of each final position.
 - **Questions:** what has to happen for a car to win, or to reach another target, and the story of one of those simulated races.
